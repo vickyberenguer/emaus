@@ -131,7 +131,7 @@ def actualizar_usuario(usuario_id: int, body: UsuarioUpdate, db: Session = Depen
 
 
 # ============================================================
-# Asignación Responsable → Emaús
+# Asignación Referente → Emaús
 # ============================================================
 
 class ResponsableEmausResponse(BaseModel):
@@ -167,7 +167,7 @@ def actualizar_asignaciones(responsable_id: int, body: ResponsableEmausUpdate, d
         Usuario.id == responsable_id, Usuario.rol == RolEnum.responsable
     ).first()
     if not responsable:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Responsable no encontrado")
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Referente no encontrado")
 
     if body.emaus_ids:
         encontrados = db.query(Emaus.id).filter(Emaus.id.in_(body.emaus_ids)).count()

@@ -33,7 +33,7 @@ router = APIRouter(prefix="/tablero", tags=["tablero"])
 
 
 def emaus_ids_for_tablero(user: Usuario, db: Session) -> Optional[List[int]]:
-    """Como emaus_ids_for_user, pero en el módulo Tablero los Responsables ven
+    """Como emaus_ids_for_user, pero en el módulo Tablero los Referentes ven
     todos los Emaús (a diferencia de Control, donde solo ven los propios).
     La única excepción dentro de Tablero es la pestaña "Estado de carga",
     que sigue usando emaus_ids_for_user directamente."""
@@ -65,7 +65,7 @@ def listar_responsables(
     db: Session = Depends(get_db),
     current_user: Usuario = Depends(require_rol("admin")),
 ):
-    """Lista de responsables para el filtro (solo admin)."""
+    """Lista de referentes para el filtro (solo admin)."""
     rows = (
         db.query(Usuario)
         .join(ResponsableEmaus, ResponsableEmaus.responsable_id == Usuario.id)

@@ -360,11 +360,11 @@
   <a href="#" class="tablero-tab" data-tab="talleres">Talleres</a>
 </div>
 
-<!-- Filtro por responsable (solo admin) -->
+<!-- Filtro por referente (solo admin) -->
 <div class="filtro-bar" id="filtro-bar" style="display:none!important">
-  <label for="sel-responsable">Responsable</label>
+  <label for="sel-responsable">Referente</label>
   <select id="sel-responsable">
-    <option value="">Todos los responsables</option>
+    <option value="">Todos los referentes</option>
   </select>
   <span class="badge-admin">Solo admins</span>
   <span id="lbl-sync" style="margin-left:auto;font-size:11px;color:#6b7280"></span>
@@ -996,7 +996,7 @@ async function init() {
   if (!esAdmin) document.getElementById('link-admin').style.display = 'none';
   if (soloTablero) document.getElementById('link-control').style.display = 'none';
 
-  // Exportar a CSV / PDF / PDF completo: solo admin y responsable.
+  // Exportar a CSV / PDF / PDF completo: solo admin y referente.
   if (soloTablero) {
     document.querySelectorAll('[id$="-export"], [id$="-pdf"], #btn-part-pdf-completo')
       .forEach(b => b.style.display = 'none');

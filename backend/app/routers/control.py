@@ -392,13 +392,13 @@ def trigger_sync(
     que el scraper corra sin límite de timeout de API Gateway.
     En local: corre directamente (útil para desarrollo).
 
-    Los responsables solo pueden disparar el sync de uno de sus propios
+    Los referentes solo pueden disparar el sync de uno de sus propios
     Emaús (nunca un sync global) — el botón "Revisar" del cuadro de
     validaciones usa este endpoint con su emaus_id.
     """
     if current_user.rol == "responsable":
         if not emaus_id:
-            raise HTTPException(status_code=403, detail="Los responsables solo pueden sincronizar un Emaús propio")
+            raise HTTPException(status_code=403, detail="Los referentes solo pueden sincronizar un Emaús propio")
         allowed_ids = emaus_ids_for_user(current_user, db)
         if allowed_ids is not None and emaus_id not in allowed_ids:
             raise HTTPException(status_code=403, detail="Sin acceso a este Emaús")

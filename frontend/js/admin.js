@@ -50,7 +50,7 @@ async function cargarUsuarios() {
     <tr>
       <td>${u.nombre} ${u.apellido}</td>
       <td>${u.email}</td>
-      <td><span class="badge bg-light text-dark border">${u.rol}</span></td>
+      <td><span class="badge bg-light text-dark border">${u.rol === 'responsable' ? 'referente' : u.rol}</span></td>
       <td>${u.emaus_id ? (emausCache.find(e => e.id === u.emaus_id)?.nombre ?? u.emaus_id) : '—'}</td>
       <td>${u.activo ? '<span class="badge bg-success">Sí</span>' : '<span class="badge bg-secondary">No</span>'}</td>
       <td class="text-muted small">${formatUltimoIngreso(u.ultimo_ingreso)}</td>
@@ -115,7 +115,7 @@ document.getElementById('form-usuario').addEventListener('submit', async (e) => 
 });
 
 // ============================================================
-// Asignaciones Responsable → Emaús
+// Asignaciones Referente → Emaús
 // ============================================================
 
 async function cargarAsignaciones() {
@@ -129,7 +129,7 @@ async function cargarAsignaciones() {
       <button class="btn btn-sm btn-primary" onclick="guardarAsignacion(${a.responsable_id})">
         <i class="bi bi-save"></i> Guardar
       </button>
-    </div>`).join('') || '<p class="text-muted small">No hay usuarios con rol responsable todavía.</p>';
+    </div>`).join('') || '<p class="text-muted small">No hay usuarios con rol referente todavía.</p>';
 }
 
 async function guardarAsignacion(responsableId) {

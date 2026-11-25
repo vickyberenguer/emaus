@@ -2152,8 +2152,8 @@ validations:
 # PASO 2A — Si hay errores (severity=error):
 #   - Se resetea el check a "Pendiente" en esa hoja via Sheets API
 #   - Se guarda el reporte de validaciones fallidas en TiDB
-#   - El responsable ve en el módulo de control que esa hoja tiene errores
-#   - El responsable revisa el reporte con el ATL para corregir
+#   - El referente ve en el módulo de control que esa hoja tiene errores
+#   - El referente revisa el reporte con el ATL para corregir
 #   - El ATL corrige y vuelve a marcar "Completa" → vuelve al PASO 1
 #
 # PASO 2B — Si solo hay warnings (severity=warning):
@@ -2169,7 +2169,7 @@ validations:
 #   3. La hoja Talleres tiene check = Completa
 #   4. La hoja Establecimientos tiene check = Completa
 #   5. Ninguna hoja tiene errores pendientes
-#   → El Emaús queda disponible para que el Responsable o Admin lo apruebe
+#   → El Emaús queda disponible para que el Referente o Admin lo apruebe
 #
 # NOTA: Los warnings se registran pero no bloquean la aprobación.
 #       Si en producción se decide que deben bloquear, cambiar severity a error.

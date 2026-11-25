@@ -66,7 +66,7 @@ document.getElementById('rel-selector').addEventListener('change', (e) => selecc
 
 document.getElementById('btn-enviar-relevamiento').addEventListener('click', async () => {
   if (!relevamientoActual) return;
-  if (!confirm('¿Enviar este relevamiento para validación? No vas a poder seguir editándolo hasta que el responsable lo revise.')) return;
+  if (!confirm('¿Enviar este relevamiento para validación? No vas a poder seguir editándolo hasta que el referente lo revise.')) return;
   try {
     relevamientoActual = await api.put(`/relevamientos/${relevamientoActual.id}/estado`, { accion: 'enviar' });
     pintarEstado();
