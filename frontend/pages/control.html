@@ -445,7 +445,9 @@ function formatSync(dt) {
 // ---------------------------------------------------------------------------
 async function abrirDetalle(emausId) {
   emausSeleccionado = emausId;
-  const modal = new bootstrap.Modal(document.getElementById('modalDetalle'));
+  // getOrCreateInstance: con "new" cada apertura creaba otra instancia sobre el mismo
+  // elemento y, al cerrar, quedaba un backdrop huérfano que bloqueaba los clics.
+  const modal = bootstrap.Modal.getOrCreateInstance(document.getElementById('modalDetalle'));
   document.getElementById('modal-body').innerHTML = 'Cargando...';
   document.getElementById('modal-acciones').innerHTML = '';
   modal.show();
@@ -602,10 +604,18 @@ function iniciarAccion(emausId, accion) {
     accion === 'aprobado' ? 'Confirmar aprobación' : 'Confirmar rechazo';
 
   // Cerrar modal de detalle si estaba abierto
-  const detalle = bootstrap.Modal.getInstance(document.getElementById('modalDetalle'));
-  if (detalle) detalle.hide();
-
-  new bootstrap.Modal(document.getElementById('modalAprobar')).show();
+  // y abrir el de aprobar recién cuando termine de cerrarse (si se superponen las
+  // transiciones, Bootstrap deja un backdrop colgado).
+  const elDetalle = document.getElementById('modalDetalle');
+  const elAprobar = document.getElementById('modalAprobar');
+  const detalle = bootstrap.Modal.getInstance(elDetalle);
+  if (detalle && elDetalle.classList.contains('show')) {
+    elDetalle.addEventListener('hidden.bs.modal',
+      () => bootstrap.Modal.getOrCreateInstance(elAprobar).show(), { once: true });
+    detalle.hide();
+  } else {
+    bootstrap.Modal.getOrCreateInstance(elAprobar).show();
+  }
 }
 
 document.getElementById('btn-confirmar-aprobar').addEventListener('click', async () => {
@@ -615,7 +625,7 @@ document.getElementById('btn-confirmar-aprobar').addEventListener('click', async
       estado: accionPendiente,
       observaciones: obs || null,
     });
-    bootstrap.Modal.getInstance(document.getElementById('modalAprobar')).hide();
+    bootstrap.Modal.getOrCreateInstance(document.getElementById('modalAprobar')).hide();
     await cargarDatos();
   } catch (e) {
     alert(`Error: ${e.message}`);
