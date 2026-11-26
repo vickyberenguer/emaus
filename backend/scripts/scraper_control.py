@@ -2153,6 +2153,28 @@ def upsert_control(engine, emaus_id: int, anio: int, semestre: str, metrics: Dic
                  "existentes": hojas_existentes},
             )
 
+            # ee_hoja_faltante: queda vigente solo si esta corrida lo volvió a detectar.
+            # Si el EE se renombró o se dio de baja en la DB (o un sync que arrancó con
+            # el nombre viejo lo insertó tarde), el aviso con el nombre anterior no lo
+            # resuelve ni hojas_validadas ni la regla de arriba y quedaría abierto.
+            faltantes_vigentes = [e["hoja_nombre"] for e in errors
+                                  if e.get("validacion_id") == "ee_hoja_faltante"]
+            sql_faltantes = """
+                UPDATE control_validacion_detalle
+                SET resuelto = TRUE
+                WHERE emaus_id = :emaus_id AND anio = :anio AND semestre = :semestre
+                  AND resuelto = FALSE AND validacion_id = 'ee_hoja_faltante'
+            """
+            params_faltantes = {"emaus_id": emaus_id, "anio": anio, "semestre": semestre}
+            if faltantes_vigentes:
+                conn.execute(
+                    text(sql_faltantes + " AND hoja_nombre NOT IN :vigentes")
+                    .bindparams(bindparam("vigentes", expanding=True)),
+                    {**params_faltantes, "vigentes": faltantes_vigentes},
+                )
+            else:
+                conn.execute(text(sql_faltantes), params_faltantes)
+
         # Insertar errores nuevos
         if errors:
             conn.execute(
