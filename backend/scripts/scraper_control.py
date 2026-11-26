@@ -1045,6 +1045,9 @@ def scrape_spreadsheet(sheets, spreadsheet_id: str, spec: Dict,
         "ultimo_sync": now,
         "validation_errors": all_validation_errors,
         "hojas_validadas": hojas_validadas,
+        # Títulos que existen HOY en la planilla: sirve para resolver avisos de hojas
+        # que ya no están (ej. el ATL agregó "Hoja 3" y después la borró).
+        "hojas_existentes": list(all_titles),
         "ee_field_data": ee_field_data,
         "pi_field_data": pi_field_data,
         "estab_rows_data": estab_rows_data,
@@ -2073,6 +2076,7 @@ def upsert_talleres(engine, emaus_id: int, anio: int, semestre: str,
 def upsert_control(engine, emaus_id: int, anio: int, semestre: str, metrics: Dict):
     errors = metrics.pop("validation_errors", [])
     hojas_validadas = metrics.pop("hojas_validadas", [])
+    hojas_existentes = metrics.pop("hojas_existentes", [])
     ee_field_data = metrics.pop("ee_field_data", {})
     pi_field_data = metrics.pop("pi_field_data", None)
     estab_rows_data = metrics.pop("estab_rows_data", None)
@@ -2129,6 +2133,24 @@ def upsert_control(engine, emaus_id: int, anio: int, semestre: str, metrics: Dic
                       AND resuelto = FALSE AND hoja_nombre IN :hojas
                 """).bindparams(bindparam("hojas", expanding=True)),
                 {"emaus_id": emaus_id, "anio": anio, "semestre": semestre, "hojas": hojas_validadas},
+            )
+
+        # Resolver los avisos de hojas que YA NO EXISTEN en la planilla (agregadas y
+        # luego borradas por el ATL): como la hoja no se lee más, nunca entra en
+        # hojas_validadas y su aviso quedaría abierto para siempre. Se exceptúa
+        # ee_hoja_faltante, cuyo hoja_nombre es justamente una hoja ausente (se
+        # resuelve por hojas_validadas cuando se corrige).
+        if hojas_existentes:
+            conn.execute(
+                text("""
+                    UPDATE control_validacion_detalle
+                    SET resuelto = TRUE
+                    WHERE emaus_id = :emaus_id AND anio = :anio AND semestre = :semestre
+                      AND resuelto = FALSE AND validacion_id <> 'ee_hoja_faltante'
+                      AND hoja_nombre NOT IN :existentes
+                """).bindparams(bindparam("existentes", expanding=True)),
+                {"emaus_id": emaus_id, "anio": anio, "semestre": semestre,
+                 "existentes": hojas_existentes},
             )
 
         # Insertar errores nuevos
