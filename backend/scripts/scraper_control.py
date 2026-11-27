@@ -1048,6 +1048,12 @@ def scrape_spreadsheet(sheets, spreadsheet_id: str, spec: Dict,
         # Títulos que existen HOY en la planilla: sirve para resolver avisos de hojas
         # que ya no están (ej. el ATL agregó "Hoja 3" y después la borró).
         "hojas_existentes": list(all_titles),
+        # Hojas de EE dados de baja que siguen en la planilla (ocultas o visibles): el
+        # scraper no las valida, así que sus avisos viejos se cierran en upsert_control.
+        "hojas_inactivas_titulos": [
+            t for t in all_titles
+            if t not in EXCLUDED_SHEETS and _normalize_ee_name(t) in hojas_inactivas
+        ],
         "ee_field_data": ee_field_data,
         "pi_field_data": pi_field_data,
         "estab_rows_data": estab_rows_data,
@@ -2077,6 +2083,7 @@ def upsert_control(engine, emaus_id: int, anio: int, semestre: str, metrics: Dic
     errors = metrics.pop("validation_errors", [])
     hojas_validadas = metrics.pop("hojas_validadas", [])
     hojas_existentes = metrics.pop("hojas_existentes", [])
+    hojas_inactivas_titulos = metrics.pop("hojas_inactivas_titulos", [])
     ee_field_data = metrics.pop("ee_field_data", {})
     pi_field_data = metrics.pop("pi_field_data", None)
     estab_rows_data = metrics.pop("estab_rows_data", None)
@@ -2174,6 +2181,21 @@ def upsert_control(engine, emaus_id: int, anio: int, semestre: str, metrics: Dic
                 )
             else:
                 conn.execute(text(sql_faltantes), params_faltantes)
+
+        # Hojas de EE dados de baja que siguen en la planilla (por ej. ocultas): no se
+        # validan más, así que un aviso generado cuando el EE todavía estaba activo no
+        # lo cierra ninguna de las reglas anteriores y bloquearía la aprobación.
+        if hojas_inactivas_titulos:
+            conn.execute(
+                text("""
+                    UPDATE control_validacion_detalle
+                    SET resuelto = TRUE
+                    WHERE emaus_id = :emaus_id AND anio = :anio AND semestre = :semestre
+                      AND resuelto = FALSE AND hoja_nombre IN :inactivas
+                """).bindparams(bindparam("inactivas", expanding=True)),
+                {"emaus_id": emaus_id, "anio": anio, "semestre": semestre,
+                 "inactivas": hojas_inactivas_titulos},
+            )
 
         # Insertar errores nuevos
         if errors:
