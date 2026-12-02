@@ -13,6 +13,7 @@ Uso:
 """
 
 import argparse
+import hashlib
 import json
 import os
 import re
@@ -2231,6 +2232,106 @@ def upsert_control(engine, emaus_id: int, anio: int, semestre: str, metrics: Dic
     upsert_talleres(engine, emaus_id, anio, semestre, talleres_rows_data)
 
 
+def _hash_contenido(valor) -> str:
+    """Hash estable del contenido de una hoja (dict de campos o lista de filas)."""
+    def norm(x):
+        return "" if x is None else str(x).strip()
+
+    if isinstance(valor, dict):
+        canon = {k: norm(v) for k, v in sorted(valor.items())}
+    else:
+        filas = [[norm(c) for c in fila] for fila in valor]
+        while filas and not any(filas[-1]):  # filas vacías al final no cuentan
+            filas.pop()
+        canon = [list(f) for f in filas]
+        # descartar columnas vacías al final de cada fila (Sheets las omite)
+        canon = [f[:max((i + 1 for i, c in enumerate(f) if c), default=0)] for f in canon]
+    return hashlib.sha1(json.dumps(canon, ensure_ascii=False, sort_keys=True).encode("utf-8")).hexdigest()
+
+
+def hashes_hojas(metrics: Dict) -> Dict[str, str]:
+    """Hash del CONTENIDO de cada hoja relevada (solo las celdas de datos que el
+    scraper lee: campos de EE/PI, filas de Talleres y Establecimientos). Ignora
+    títulos, formato, estado 'Completa/Pendiente' y cualquier otra celda.
+    Debe llamarse ANTES de upsert_control (que consume las claves de metrics)."""
+    hashes: Dict[str, str] = {}
+    for titulo, campos in (metrics.get("ee_field_data") or {}).items():
+        hashes[f"EE: {titulo}"] = _hash_contenido(campos)
+    if metrics.get("pi_field_data") is not None:
+        hashes["Primera Infancia"] = _hash_contenido(metrics["pi_field_data"])
+    if metrics.get("talleres_rows_data") is not None:
+        hashes["Talleres"] = _hash_contenido(metrics["talleres_rows_data"])
+    if metrics.get("estab_rows_data") is not None:
+        hashes["Establecimientos"] = _hash_contenido(metrics["estab_rows_data"])
+    return hashes
+
+
+def reabrir_aprobacion_si_hubo_cambios(engine, emaus_id: int, anio: int, semestre: str,
+                                       hashes_nuevos: Dict[str, str]) -> List[str]:
+    """Compara el contenido actual de cada hoja con el del sync anterior
+    (tabla control_hoja_hash). Si cambió algún DATO y el Emaús estaba aprobado,
+    devuelve la aprobación a 'pendiente' para revisar errores y advertencias.
+    No depende de la fecha de modificación de Drive: editar títulos, formato o
+    el estado Completa/Pendiente no cuenta.
+
+    - Primer sync de un Emaús (sin hashes previos): solo guarda la línea base,
+      nunca reabre.
+    - Solo reabre 'aprobado' (un 'rechazado' ya está pendiente de corrección).
+    - Se conservan aprobado_por y fecha_aprobacion como historial.
+    - Si la tabla no existe todavía (migración 023 sin aplicar), no rompe el sync.
+    Retorna la lista de hojas con cambios que motivaron la reapertura ([] si no)."""
+    try:
+        with engine.begin() as conn:
+            previos = {
+                r[0]: r[1] for r in conn.execute(text("""
+                    SELECT hoja_nombre, contenido_hash FROM control_hoja_hash
+                    WHERE emaus_id = :e AND anio = :a AND semestre = :s
+                """), {"e": emaus_id, "a": anio, "s": semestre}).fetchall()
+            }
+            cambiadas: List[str] = []
+            if previos:
+                for hoja, h in hashes_nuevos.items():
+                    if previos.get(hoja) != h:
+                        cambiadas.append(hoja if hoja in previos else f"{hoja} (nueva)")
+                cambiadas += [f"{hoja} (ya no figura)" for hoja in previos if hoja not in hashes_nuevos]
+
+            # Guardar siempre el estado actual como nueva línea base
+            if previos or hashes_nuevos:
+                conn.execute(text("""
+                    DELETE FROM control_hoja_hash
+                    WHERE emaus_id = :e AND anio = :a AND semestre = :s
+                """), {"e": emaus_id, "a": anio, "s": semestre})
+                for hoja, h in hashes_nuevos.items():
+                    conn.execute(text("""
+                        INSERT INTO control_hoja_hash
+                            (emaus_id, anio, semestre, hoja_nombre, contenido_hash, actualizado_en)
+                        VALUES (:e, :a, :s, :hoja, :h, :ahora)
+                    """), {"e": emaus_id, "a": anio, "s": semestre, "hoja": hoja[:200],
+                           "h": h, "ahora": datetime.utcnow()})
+
+            if not cambiadas:
+                return []
+            row = conn.execute(text("""
+                SELECT estado, observaciones FROM control_aprobacion
+                WHERE emaus_id = :e AND anio = :a AND semestre = :s
+            """), {"e": emaus_id, "a": anio, "s": semestre}).fetchone()
+            if row is None or row[0] != "aprobado":
+                return []
+            nota = (f"Aprobación reabierta automáticamente: cambiaron datos en "
+                    f"{', '.join(cambiadas)} ({datetime.utcnow():%d/%m/%Y %H:%M} UTC). "
+                    f"Revisar errores y advertencias antes de volver a aprobar.")
+            if row[1]:
+                nota += f" Observaciones anteriores: {row[1]}"
+            conn.execute(text("""
+                UPDATE control_aprobacion SET estado = 'pendiente', observaciones = :obs
+                WHERE emaus_id = :e AND anio = :a AND semestre = :s AND estado = 'aprobado'
+            """), {"obs": nota, "e": emaus_id, "a": anio, "s": semestre})
+            return cambiadas
+    except Exception as exc:  # p. ej. tabla control_hoja_hash inexistente
+        print(f"  [aviso] no se pudo comparar contenido de hojas (¿migración 023 aplicada?): {exc}")
+        return []
+
+
 _EMAUS_NAME_FIXES = {
     "San Francisco (Las Varillas)": "Las Varillas",
     "San Roque": "Roque Saénz Peña",
@@ -2535,7 +2636,12 @@ def main():
             n_warn = len([e for e in metrics["validation_errors"] if e["severity"] == "warning"])
 
             if not args.dry_run:
+                hashes = hashes_hojas(metrics)
                 upsert_control(engine, emaus["id"], args.anio, args.semestre, metrics)
+                reabiertas = reabrir_aprobacion_si_hubo_cambios(
+                    engine, emaus["id"], args.anio, args.semestre, hashes)
+                if reabiertas:
+                    print(f"  [aprobación reabierta: cambiaron {', '.join(reabiertas)}]", end=" ")
                 if modified_time is not None:
                     with engine.begin() as conn:
                         conn.execute(text(
@@ -2653,7 +2759,12 @@ def run_sync(folder_id: str, anio: int = ANIO_DEFAULT, semestre: str = SEMESTRE_
                 )
                 metrics["_spreadsheet_id"] = spreadsheet_id
                 if not dry_run:
+                    hashes = hashes_hojas(metrics)
                     upsert_control(engine, emaus["id"], anio, semestre, metrics)
+                    reabiertas = reabrir_aprobacion_si_hubo_cambios(
+                        engine, emaus["id"], anio, semestre, hashes)
+                    if reabiertas:
+                        print(f"  [{emaus['nombre']}] aprobación reabierta: cambiaron {', '.join(reabiertas)}")
                     if modified_time is not None:
                         with engine.begin() as conn:
                             conn.execute(text(
