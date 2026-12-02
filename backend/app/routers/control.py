@@ -12,7 +12,7 @@ from app.models.usuario import Usuario
 from app.models.emaus import Emaus, ResponsableEmaus
 from app.models.control import ControlRelevamiento, ControlValidacionDetalle, ControlAprobacion
 from app.models.relevamiento import Relevamiento
-from app.models.espacio_educativo import RelevamientoEE
+from app.models.espacio_educativo import EspacioEducativo, RelevamientoEE
 from app.routers.auth import get_current_user, require_rol
 
 router = APIRouter(prefix="/control", tags=["control"])
@@ -146,7 +146,11 @@ def contexto_bloqueo(db: Session, emaus_ids: List[int], anio: int, semestre: str
             func.coalesce(func.sum(RelevamientoEE.bf_apoyo_escolar), 0),
         )
         .join(RelevamientoEE, RelevamientoEE.relevamiento_id == Relevamiento.id)
+        # Los EE dados de baja conservan su fila del período (con los valores que
+        # tenían al darse de baja) pero ya no se relevan: no deben sumar.
+        .join(EspacioEducativo, EspacioEducativo.id == RelevamientoEE.espacio_educativo_id)
         .filter(
+            EspacioEducativo.activo == True,
             Relevamiento.anio == anio,
             Relevamiento.semestre == semestre,
             Relevamiento.emaus_id.in_(emaus_ids),
