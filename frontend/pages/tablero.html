@@ -166,6 +166,19 @@
     .kpi-yellow .kpi-value { color: #d97706; }
     .kpi-red    .kpi-value { color: #dc2626; }
 
+    /* Tarjetas de Estado de carga que funcionan como filtro (clic = seleccionar) */
+    .kpi-filtro { cursor: pointer; user-select: none; transition: background .15s, border-color .15s, box-shadow .15s; }
+    .kpi-filtro:hover { box-shadow: 0 2px 8px rgba(0,0,0,.10); }
+    .kpi-filtro:focus-visible { outline: 2px solid #1e3a5f; outline-offset: 2px; }
+    .kpi-filtro.activa .kpi-label,
+    .kpi-filtro.activa .kpi-sub,
+    .kpi-filtro.activa .kpi-value { color: #fff; }
+    .kpi-filtro.kpi-blue.activa   { background: #2563eb; border-color: #2563eb; }
+    .kpi-filtro.kpi-teal.activa   { background: #0d9488; border-color: #0d9488; }
+    .kpi-filtro.kpi-green.activa  { background: #16a34a; border-color: #16a34a; }
+    .kpi-filtro.kpi-yellow.activa { background: #d97706; border-color: #d97706; }
+    .kpi-filtro.kpi-red.activa    { background: #dc2626; border-color: #dc2626; }
+
     /* Charts row */
     .charts-row {
       display: grid;
@@ -375,27 +388,27 @@
 
   <!-- KPIs -->
   <div class="kpi-grid">
-    <div class="kpi-card kpi-blue">
+    <div class="kpi-card kpi-filtro kpi-blue" data-filtro="total" role="button" tabindex="0" aria-pressed="false">
       <div class="kpi-label">Emaús totales</div>
       <div class="kpi-value" id="kpi-total">—</div>
       <div class="kpi-sub">en este semestre</div>
     </div>
-    <div class="kpi-card kpi-teal">
+    <div class="kpi-card kpi-filtro kpi-teal" data-filtro="aprobado" role="button" tabindex="0" aria-pressed="false">
       <div class="kpi-label">Aprobados</div>
       <div class="kpi-value" id="kpi-aprobados">—</div>
       <div class="kpi-sub">aprobación confirmada</div>
     </div>
-    <div class="kpi-card kpi-green">
+    <div class="kpi-card kpi-filtro kpi-green" data-filtro="listo" role="button" tabindex="0" aria-pressed="false">
       <div class="kpi-label">Listos para aprobar</div>
       <div class="kpi-value" id="kpi-listos">—</div>
       <div class="kpi-sub">completos, sin aprobar aún</div>
     </div>
-    <div class="kpi-card kpi-yellow">
+    <div class="kpi-card kpi-filtro kpi-yellow" data-filtro="pendiente" role="button" tabindex="0" aria-pressed="false">
       <div class="kpi-label">Con carga pendiente</div>
       <div class="kpi-value" id="kpi-pendientes">—</div>
       <div class="kpi-sub">algún EE sin completar</div>
     </div>
-    <div class="kpi-card kpi-red">
+    <div class="kpi-card kpi-filtro kpi-red" data-filtro="error" role="button" tabindex="0" aria-pressed="false">
       <div class="kpi-label">Con errores</div>
       <div class="kpi-value" id="kpi-errores">—</div>
       <div class="kpi-sub">EEs vueltos a Pendiente</div>
@@ -984,6 +997,8 @@ const SEMESTRE = '2';
 let esAdmin = false;
 let soloTablero = false;
 let datos = null;
+// Filtro de Estado de carga: estados de Emaús seleccionados (vacío = todos / tarjeta Total)
+const filtroEstados = new Set();
 
 async function init() {
   // Esperar a que termine de ejecutarse todo el script (declaraciones let/const de más abajo).
@@ -1105,12 +1120,21 @@ function renderizar(d) {
   document.getElementById('kpi-pendientes').textContent = r.emaus_pendientes;
   document.getElementById('kpi-errores').textContent    = r.emaus_con_errores;
 
+  actualizarTarjetasFiltro();
+
+  // Todo lo que está debajo de las tarjetas se calcula con los Emaús seleccionados
+  const emausVis = filtroEstados.size ? d.emaus.filter(e => filtroEstados.has(e.estado)) : d.emaus;
+  const sumVis = campo => emausVis.reduce((acc, e) => acc + (e[campo] || 0), 0);
+  const totEE = sumVis('ee_total'), totComp = sumVis('ee_completos'),
+        totPend = sumVis('ee_pendientes'), totErr = sumVis('ee_errores');
+  const sinResultados = '<div class="text-muted p-3">No hay Emaús con los estados seleccionados.</div>';
+
   // Donut
   const C = 2 * Math.PI * 44; // circunferencia
-  const total = r.total_ee || 1;
-  const pC = r.total_ee_completos / total;
-  const pP = r.total_ee_pendientes / total;
-  const pE = r.total_ee_errores / total;
+  const total = totEE || 1;
+  const pC = totComp / total;
+  const pP = totPend / total;
+  const pE = totErr / total;
 
   let offset = 0;
   function seg(id, pct, color) {
@@ -1125,16 +1149,16 @@ function renderizar(d) {
   seg('donut-pendientes', pP, '#d97706');
   seg('donut-errores', pE, '#dc2626');
 
-  document.getElementById('donut-center-val').textContent = r.total_ee_completos;
-  document.getElementById('donut-center-lbl').textContent = `de ${r.total_ee} EEs`;
-  document.getElementById('leg-completos').textContent  = r.total_ee_completos;
-  document.getElementById('leg-pendientes').textContent = r.total_ee_pendientes;
-  document.getElementById('leg-errores').textContent    = r.total_ee_errores;
+  document.getElementById('donut-center-val').textContent = totComp;
+  document.getElementById('donut-center-lbl').textContent = `de ${totEE} EEs`;
+  document.getElementById('leg-completos').textContent  = totComp;
+  document.getElementById('leg-pendientes').textContent = totPend;
+  document.getElementById('leg-errores').textContent    = totErr;
 
   // Barras por Emaús
   const barContainer = document.getElementById('bar-emaus');
-  barContainer.innerHTML = '';
-  d.emaus.forEach(e => {
+  barContainer.innerHTML = emausVis.length ? '' : sinResultados;
+  emausVis.forEach(e => {
     const tot = e.ee_total || 1;
     const pctLabel = Math.round(e.ee_completos / tot * 100);
     // Aprobados: barra sólida teal al 100%
@@ -1166,8 +1190,8 @@ function renderizar(d) {
 
   // Estado por Emaús
   const estadoList = document.getElementById('estado-list');
-  estadoList.innerHTML = '';
-  d.emaus.forEach(e => {
+  estadoList.innerHTML = emausVis.length ? '' : `<tr><td colspan="7" class="text-muted">No hay Emaús con los estados seleccionados.</td></tr>`;
+  emausVis.forEach(e => {
     const badgeClass = e.estado === 'aprobado' ? 'badge-aprobado'
       : e.estado === 'listo'  ? 'badge-listo'
       : e.estado === 'error'  ? 'badge-error'
@@ -1198,9 +1222,9 @@ function renderizar(d) {
 
   // Asistentes por Emaús
   const asisList = document.getElementById('asis-list');
-  asisList.innerHTML = '';
-  const maxAsis = Math.max(...d.emaus.map(e => e.total_asistentes), 1);
-  const sorted = [...d.emaus].sort((a, b) => b.total_asistentes - a.total_asistentes);
+  asisList.innerHTML = emausVis.length ? '' : sinResultados;
+  const maxAsis = Math.max(...emausVis.map(e => e.total_asistentes), 1);
+  const sorted = [...emausVis].sort((a, b) => b.total_asistentes - a.total_asistentes);
   sorted.forEach(e => {
     const pct = (e.total_asistentes / maxAsis * 100).toFixed(1);
     asisList.innerHTML += `
@@ -1213,6 +1237,32 @@ function renderizar(d) {
       </div>`;
   });
 }
+
+// ── Filtro por tarjetas de Estado de carga ──
+// Clic en un estado = lo suma/quita del filtro (se pueden combinar varios).
+// Clic en "Total" = limpia el filtro y muestra todo. Sin estados elegidos = Total activo.
+function actualizarTarjetasFiltro() {
+  document.querySelectorAll('.kpi-filtro').forEach(card => {
+    const k = card.dataset.filtro;
+    const activa = k === 'total' ? filtroEstados.size === 0 : filtroEstados.has(k);
+    card.classList.toggle('activa', activa);
+    card.setAttribute('aria-pressed', activa ? 'true' : 'false');
+  });
+}
+
+function alternarFiltroEstado(k) {
+  if (k === 'total') filtroEstados.clear();
+  else if (filtroEstados.has(k)) filtroEstados.delete(k);
+  else filtroEstados.add(k);
+  if (datos) renderizar(datos);
+}
+
+document.querySelectorAll('.kpi-filtro').forEach(card => {
+  card.addEventListener('click', () => alternarFiltroEstado(card.dataset.filtro));
+  card.addEventListener('keydown', e => {
+    if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); alternarFiltroEstado(card.dataset.filtro); }
+  });
+});
 
 init().catch(e => console.error('[tablero] error en init:', e));
 
