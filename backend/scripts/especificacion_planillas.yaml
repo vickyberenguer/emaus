@@ -2140,6 +2140,15 @@ validations:
         equals_field: GM_RC_Nro
     message: "La cantidad total de Grupo Motor (C175) no coincide con la suma de las cantidades por rol (D178-D181) — revisar"
 
+  - id: bf_niveles_coincide_apoyo_escolar
+    sheet: ee
+    description: "Los miembros de familias con BF por nivel (C58-C60) deben coincidir con los que participan del Apoyo Escolar (C57)"
+    severity: warning
+    require_all:
+      - sum_of: [BF_Nro_Inicial, BF_Nro_Primaria, BF_Nro_Secundaria]
+        equals_field: BF_Nro_ApEscolar
+    message: "La suma de miembros de familias con BF por nivel (Inicial + Primaria + Secundaria, C58 a C60) no coincide con los que participan del Apoyo Escolar (C57) — revisar"
+
 
 # =============================================================
 # FLUJO DE VALIDACIÓN Y APROBACIÓN
