@@ -2174,6 +2174,18 @@ async function cargarEdilicias() {
         ${edBarras(d.ambientes, 'label', 'pct', 'cantidad', '#10b981', 240)}
       </div>
 
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:32px;margin-bottom:32px">
+        <div>
+          <div class="ae-bars-title">Cantidad de baños por espacio <span style="font-weight:400;color:#6b7280;font-size:13px">(% EEs)</span></div>
+          ${edBarras(d.banios, 'label', 'pct', 'cantidad', '#06b6d4', 130)}
+        </div>
+        <div>
+          <div class="ae-bars-title">Prioridades de infraestructura <span style="font-weight:400;color:#6b7280;font-size:13px">(% EEs que la marcaron)</span></div>
+          ${edBarras(d.prioridades_infra, 'label', 'pct', 'cantidad', '#f97316', 150)}
+          <p class="text-muted" style="font-size:12px;margin:8px 0 0">${d.ee_con_prioridades} de ${N} EEs marcaron al menos una prioridad; cada EE puede marcar varias.</p>
+        </div>
+      </div>
+
       <div style="margin-bottom:32px;max-width:340px">
         <div class="ae-bars-title" style="text-align:center">Espacio de recreación</div>
         <div class="ae-donut-wrap">${recreacionDonut.svg}</div>

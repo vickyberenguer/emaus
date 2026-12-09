@@ -25,6 +25,7 @@ from app.models.espacio_educativo import (
     RelevamientoEEGrupoMotorRol, RelevamientoEEItineranciaActividad,
     RelevamientoEEItineranciaEspacio, RelevamientoEEBTUAbandonoMotivo,
     RelevamientoEEPreocupacionJoven, RelevamientoEENivelSuperior,
+    RelevamientoEENecesidadInfra,
 )
 from app.routers.auth import get_current_user, require_rol
 from app.routers.control import ANIO_ACTIVO, SEMESTRE_ACTIVO, emaus_ids_for_user
@@ -481,6 +482,20 @@ def _sum(val):
     return val or 0
 
 
+def _categoria_banios(tiene, cantidad):
+    """Clasifica un EE según los baños: 1, 2, 3, 4 o más, 'Sin baño' o 'Sin dato'."""
+    if tiene is False:
+        return "Sin baño"
+    if tiene is None:
+        return "Sin dato"
+    if not cantidad or cantidad < 1:
+        return "Sin dato"  # dice que tiene baño pero no indicó cuántos
+    return {1: "1 baño", 2: "2 baños", 3: "3 baños"}.get(cantidad, "4 o más baños")
+
+
+_ORDEN_BANIOS = ["1 baño", "2 baños", "3 baños", "4 o más baños", "Sin baño", "Sin dato"]
+
+
 @router.get("/edilicias")
 def edilicias(
     anio: int = ANIO_ACTIVO,
@@ -623,8 +638,51 @@ def edilicias(
         key=lambda x: -x["ee_count"]
     )
 
+    # Cantidad de baños por EE (cada EE cae en una sola categoría)
+    banios_por_ee = {
+        r[0]: (r[1], r[2])
+        for r in db.query(EEAmbiente.espacio_educativo_id, EEAmbiente.tiene, EEAmbiente.cantidad).filter(
+            EEAmbiente.espacio_educativo_id.in_(ee_ids), EEAmbiente.ambiente == "Baño"
+        ).all()
+    }
+    banios_counts = {k: 0 for k in _ORDEN_BANIOS}
+    for eid in ee_ids:
+        tiene, cantidad = banios_por_ee.get(eid, (None, None))
+        banios_counts[_categoria_banios(tiene, cantidad)] += 1
+    banios = [
+        {"label": k, "cantidad": v, "pct": pct(v)}
+        for k, v in banios_counts.items() if v or k in _ORDEN_BANIOS[:3]
+    ]
+
+    # Prioridades de infraestructura que cada EE marcó (un EE puede marcar varias)
+    prio_rows = (
+        db.query(RelevamientoEENecesidadInfra.necesidad,
+                 func.count(func.distinct(RelevamientoEENecesidadInfra.relevamiento_ee_id)))
+        .join(RelevamientoEE, RelevamientoEE.id == RelevamientoEENecesidadInfra.relevamiento_ee_id)
+        .join(Relevamiento, and_(
+            Relevamiento.id == RelevamientoEE.relevamiento_id,
+            Relevamiento.anio == anio,
+            Relevamiento.semestre == semestre,
+        ))
+        .filter(RelevamientoEE.espacio_educativo_id.in_(ee_ids))
+        .group_by(RelevamientoEENecesidadInfra.necesidad)
+        .all()
+    )
+    prioridades_counts = {r[0]: int(r[1]) for r in prio_rows}
+    ee_con_prioridades = db.query(func.count(func.distinct(RelevamientoEENecesidadInfra.relevamiento_ee_id))) \
+        .join(RelevamientoEE, RelevamientoEE.id == RelevamientoEENecesidadInfra.relevamiento_ee_id) \
+        .join(Relevamiento, and_(
+            Relevamiento.id == RelevamientoEE.relevamiento_id,
+            Relevamiento.anio == anio,
+            Relevamiento.semestre == semestre,
+        )) \
+        .filter(RelevamientoEE.espacio_educativo_id.in_(ee_ids)).scalar() or 0
+
     return {
         "total_ee": total,
+        "banios": banios,
+        "prioridades_infra": bars(prioridades_counts),
+        "ee_con_prioridades": int(ee_con_prioridades),
         "titularidad": bars(titularidad_counts),
         "construccion": bars(const_counts),
         "zonas": bars(zona_counts),
@@ -713,10 +771,33 @@ def edilicias_export(
     for eeid, equipo, cantidad in db.query(EEEquipoInformatico.espacio_educativo_id, EEEquipoInformatico.equipo, EEEquipoInformatico.cantidad).filter(EEEquipoInformatico.espacio_educativo_id.in_(ee_ids)).all():
         equipos_info_por_ee[eeid].append(f"{equipo} ({cantidad or 0})")
 
+    banios_por_ee = {
+        r[0]: (r[1], r[2])
+        for r in db.query(EEAmbiente.espacio_educativo_id, EEAmbiente.tiene, EEAmbiente.cantidad).filter(
+            EEAmbiente.espacio_educativo_id.in_(ee_ids), EEAmbiente.ambiente == "Baño"
+        ).all()
+    }
+
+    prioridades_por_ee = defaultdict(set)
+    for eeid, necesidad in (
+        db.query(RelevamientoEE.espacio_educativo_id, RelevamientoEENecesidadInfra.necesidad)
+        .join(RelevamientoEENecesidadInfra, RelevamientoEENecesidadInfra.relevamiento_ee_id == RelevamientoEE.id)
+        .join(Relevamiento, and_(
+            Relevamiento.id == RelevamientoEE.relevamiento_id,
+            Relevamiento.anio == anio,
+            Relevamiento.semestre == semestre,
+        ))
+        .filter(RelevamientoEE.espacio_educativo_id.in_(ee_ids))
+        .all()
+    ):
+        prioridades_por_ee[eeid].add(necesidad)
+
     filas = []
     for ee, emaus, diocesis in ee_rows:
         fila = _fila_base(diocesis, emaus, ee)
         fila.update({
+            "Cantidad de baños": _categoria_banios(*banios_por_ee.get(ee.id, (None, None))),
+            "Prioridades de infraestructura": _concat(sorted(prioridades_por_ee.get(ee.id, []))),
             "Titularidad": ee.titularidad or "",
             "Nombre Titular": ee.nombre_titular or "",
             "Material de Construcción": ee.construccion_material or "",
