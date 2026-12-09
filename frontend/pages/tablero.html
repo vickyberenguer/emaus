@@ -282,6 +282,7 @@
     .part-filters select.sel-periodo { border-color: #2563eb; background: #eff6ff; color: #2563eb; font-weight: 600; }
 
     .part-progs { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; }
+    .part-progs.cinco { grid-template-columns: repeat(5, 1fr); }
     .prog-card {
       background: #fff; border: 1px solid #e2e5ed; border-radius: 10px; overflow: hidden;
     }
@@ -519,11 +520,17 @@
 
   <div id="part-contenido">
   <!-- Fila 1: cobertura -->
-  <div class="part-progs" style="margin-bottom:18px">
+  <div class="part-progs cinco" style="margin-bottom:18px">
     <div class="prog-card">
       <div class="prog-head" style="border-color:#0ea5e9">
         <div class="prog-head-name">Provincias</div>
         <div class="prog-head-val" id="part-prov-val" style="color:#0369a1">—</div>
+      </div>
+    </div>
+    <div class="prog-card">
+      <div class="prog-head" style="border-color:#6366f1">
+        <div class="prog-head-name">Diócesis</div>
+        <div class="prog-head-val" id="part-dioc-val" style="color:#4338ca">—</div>
       </div>
     </div>
     <div class="prog-card">
@@ -1730,6 +1737,7 @@ function pctDe(parte, total) { return total > 0 ? ` (${Math.round((parte || 0) *
 
 function renderParticipantes(d) {
   document.getElementById('part-prov-val').textContent      = n(d.provincias_count);
+  document.getElementById('part-dioc-val').textContent      = n(d.diocesis_count);
   document.getElementById('part-emaus-val').textContent     = n(d.emaus_count);
   document.getElementById('part-ee-val').textContent        = n(d.ee_count);
   document.getElementById('part-pi-val').textContent        = n(d.pi_count);

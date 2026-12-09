@@ -2896,6 +2896,13 @@ def participantes(
             .join(Relevamiento, Relevamiento.emaus_id == Emaus.id) \
             .filter(Relevamiento.id.in_(relevamiento_ids)).scalar() or 0
 
+    # Diócesis distintas en el alcance filtrado (cada Emaús pertenece a una Diócesis)
+    diocesis_count = 0
+    if relevamiento_ids:
+        diocesis_count = db.query(func.count(func.distinct(Emaus.diocesis_id))) \
+            .join(Relevamiento, Relevamiento.emaus_id == Emaus.id) \
+            .filter(Emaus.activo == True, Relevamiento.id.in_(relevamiento_ids)).scalar() or 0
+
     # Emaús con Primera Infancia cargada, dentro del mismo alcance filtrado
     pi_count = 0
     if relevamiento_ids:
@@ -2956,6 +2963,7 @@ def participantes(
         "ee_count": ee_count,
         "emaus_count": emaus_count,
         "provincias_count": provincias_count,
+        "diocesis_count": diocesis_count,
         "pi_count": pi_count,
         "btu_total": btu_total,
         "bf_total": bf_total,
