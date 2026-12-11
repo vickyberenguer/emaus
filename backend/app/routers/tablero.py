@@ -1,7 +1,7 @@
 import unicodedata
 from collections import defaultdict
 from typing import Dict, List, Optional
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import and_, func
 from sqlalchemy.orm import Session
 
@@ -701,6 +701,110 @@ _SERVICIOS_SI_NO = {
     "Cloacas", "Luz de red", "Señal móvil",
 }
 _AFIRMATIVOS = {"true", "verdadero", "sí", "si", "1"}
+
+
+@router.get("/edilicias/espacios")
+def edilicias_espacios(
+    dimension: str,
+    valor: str,
+    anio: int = ANIO_ACTIVO,
+    semestre: str = SEMESTRE_ACTIVO,
+    region: Optional[List[str]] = Query(None),
+    provincia: Optional[List[str]] = Query(None),
+    emaus_id: Optional[List[int]] = Query(None),
+    ee_id: Optional[List[int]] = Query(None),
+    db: Session = Depends(get_db),
+    current_user: Usuario = Depends(require_rol("admin", "responsable", "tablero")),
+):
+    """Lista de espacios educativos (Emaús - EE) que caen en una categoría de un gráfico de
+    Características edilicias. Usa los mismos filtros y las mismas reglas de conteo que /edilicias,
+    así la cantidad de la lista coincide con la de la barra o porción que se tocó."""
+    allowed_ids = emaus_ids_for_tablero(current_user, db)
+
+    q = (
+        db.query(EspacioEducativo, Emaus, Diocesis)
+        .join(RelevamientoEE, RelevamientoEE.espacio_educativo_id == EspacioEducativo.id)
+        .join(Relevamiento, and_(
+            Relevamiento.id == RelevamientoEE.relevamiento_id,
+            Relevamiento.anio == anio,
+            Relevamiento.semestre == semestre,
+        ))
+        .join(Emaus, and_(Emaus.id == Relevamiento.emaus_id, Emaus.activo == True))
+        .join(Diocesis, Diocesis.id == Emaus.diocesis_id)
+        .filter(EspacioEducativo.activo == True)
+        .distinct()
+    )
+    if allowed_ids is not None:
+        q = q.filter(Relevamiento.emaus_id.in_(allowed_ids))
+    if region:
+        q = q.filter(Diocesis.region.in_(region))
+    if provincia:
+        q = q.filter(Diocesis.provincia.in_(provincia))
+    if emaus_id:
+        q = q.filter(Relevamiento.emaus_id.in_(emaus_id))
+    if ee_id:
+        q = q.filter(EspacioEducativo.id.in_(ee_id))
+    rows = q.all()
+    ee_ids = [r[0].id for r in rows]
+
+    detalle: Dict[int, str] = {}
+
+    def por_atributo(attr):
+        return {r[0].id for r in rows if (getattr(r[0], attr) or "Sin dato") == valor}
+
+    if dimension in ("titularidad", "construccion", "acceso_principal", "espacio_recreacion"):
+        attr = {"titularidad": "titularidad", "construccion": "construccion_material",
+                "acceso_principal": "acceso_principal", "espacio_recreacion": "espacio_recreacion"}[dimension]
+        match = por_atributo(attr)
+    elif dimension == "rampa":
+        esperado = {"Sí": True, "No": False, "Sin dato": None}.get(valor, "?")
+        match = {r[0].id for r in rows if r[0].rampa_acceso is esperado}
+    elif dimension == "zonas":
+        match = {i for (i,) in db.query(EEZona.espacio_educativo_id).filter(
+            EEZona.espacio_educativo_id.in_(ee_ids), EEZona.zona == valor).all()}
+    elif dimension == "ambientes":
+        match = {i for (i,) in db.query(EEAmbiente.espacio_educativo_id).filter(
+            EEAmbiente.espacio_educativo_id.in_(ee_ids), EEAmbiente.ambiente == valor,
+            EEAmbiente.tiene == True).all()}
+    elif dimension == "banios":
+        banios = {r[0]: (r[1], r[2]) for r in db.query(
+            EEAmbiente.espacio_educativo_id, EEAmbiente.tiene, EEAmbiente.cantidad).filter(
+            EEAmbiente.espacio_educativo_id.in_(ee_ids), EEAmbiente.ambiente == "Baño").all()}
+        match = {i for i in ee_ids if _categoria_banios(*banios.get(i, (None, None))) == valor}
+    elif dimension == "prioridades_infra":
+        match = {i for (i,) in db.query(RelevamientoEE.espacio_educativo_id)
+                 .join(RelevamientoEENecesidadInfra, RelevamientoEENecesidadInfra.relevamiento_ee_id == RelevamientoEE.id)
+                 .join(Relevamiento, and_(Relevamiento.id == RelevamientoEE.relevamiento_id,
+                                          Relevamiento.anio == anio, Relevamiento.semestre == semestre))
+                 .filter(RelevamientoEE.espacio_educativo_id.in_(ee_ids),
+                         RelevamientoEENecesidadInfra.necesidad == valor).all()}
+    elif dimension == "servicios":
+        match = set()
+        for eid, valor_serv in db.query(EEServicio.espacio_educativo_id, EEServicio.valor).filter(
+                EEServicio.espacio_educativo_id.in_(ee_ids), EEServicio.servicio == valor).all():
+            if valor in _SERVICIOS_SI_NO and (valor_serv or "").strip().lower() not in _AFIRMATIVOS:
+                continue
+            match.add(eid)
+    elif dimension == "equipos_cocina":
+        match = {i for (i,) in db.query(EEEquipoCocina.espacio_educativo_id).filter(
+            EEEquipoCocina.espacio_educativo_id.in_(ee_ids), EEEquipoCocina.equipo == valor,
+            EEEquipoCocina.tiene == True).all()}
+    elif dimension == "equipos_informatico":
+        match = set()
+        for eid, cant in db.query(EEEquipoInformatico.espacio_educativo_id, EEEquipoInformatico.cantidad).filter(
+                EEEquipoInformatico.espacio_educativo_id.in_(ee_ids), EEEquipoInformatico.equipo == valor).all():
+            match.add(eid)
+            detalle[eid] = f"{cant or 0} u."
+    else:
+        raise HTTPException(status_code=400, detail="Dimensión desconocida")
+
+    items, vistos = [], set()
+    for ee, em, dio in sorted(rows, key=lambda r: ((r[1].nombre or "").lower(), (r[0].nombre or "").lower())):
+        if ee.id in match and ee.id not in vistos:
+            vistos.add(ee.id)
+            items.append({"emaus": em.nombre, "ee": ee.nombre, "provincia": dio.provincia,
+                          "detalle": detalle.get(ee.id, "")})
+    return {"dimension": dimension, "valor": valor, "total": len(items), "items": items}
 
 
 @router.get("/edilicias/export")

@@ -992,7 +992,53 @@
 .ae-bar-value { position:absolute; left:100%; top:50%; transform:translateY(-50%); margin-left:8px; white-space:nowrap; font-size:13px; color:#374151; }
 .ae-bar-pct { width:44px; flex-shrink:0; font-size:13px; font-weight:600; color:#2563eb; }
 .ae-info { font-size:12px; color:#6b7280; margin-bottom:16px; }
+
+/* Elementos clicables de Características edilicias (barras y porciones) */
+.ed-click { cursor:pointer; border-radius:6px; }
+.ed-click:hover .ae-bar-fill, .ed-click:focus-visible .ae-bar-fill { filter:brightness(.88); }
+.ed-click:hover .ae-bar-label, .ed-click:focus-visible .ae-bar-label { color:#111827; text-decoration:underline; }
+.ed-click:focus-visible { outline:2px solid #2563eb; outline-offset:2px; }
+.ed-click.ed-activo .ae-bar-label { font-weight:700; color:#111827; }
+.ed-click.ed-activo .ae-bar-track { box-shadow:0 0 0 2px #2563eb inset; }
+.ae-donut-svg path.ed-click:hover, .ae-donut-svg path.ed-click:focus-visible { opacity:1; stroke:#fff; stroke-width:2; }
+.ae-legend-item.ed-click { padding:2px 8px; }
+.ae-legend-item.ed-click:hover { background:#eef2ff; }
+.ed-pista { font-size:12px; color:#6b7280; margin:0 0 14px; }
+
+/* Panel lateral con los espacios de la categoría elegida */
+.ed-dr-fondo { position:fixed; inset:0; background:rgba(17,24,39,.18); z-index:1040; opacity:0; visibility:hidden; transition:opacity .2s; }
+.ed-dr-fondo.abierto { opacity:1; visibility:visible; }
+.ed-drawer { position:fixed; top:0; right:0; bottom:0; width:min(440px,100vw); background:#fff; z-index:1050; display:flex; flex-direction:column;
+  box-shadow:-8px 0 24px rgba(0,0,0,.15); transform:translateX(100%); visibility:hidden; transition:transform .22s ease, visibility .22s; }
+.ed-drawer.abierto { transform:none; visibility:visible; }
+.ed-dr-head { padding:16px 18px 12px; border-bottom:1px solid #e5e7eb; display:flex; gap:12px; align-items:flex-start; }
+.ed-dr-head h2 { font-size:16px; font-weight:700; margin:0; color:#111827; }
+.ed-dr-head p { font-size:12px; color:#6b7280; margin:2px 0 0; }
+.ed-dr-x { margin-left:auto; border:0; background:transparent; font-size:20px; line-height:1; padding:4px 8px; border-radius:6px; color:#374151; }
+.ed-dr-x:hover { background:#f3f4f6; }
+.ed-dr-tools { padding:10px 18px; display:flex; gap:8px; border-bottom:1px solid #f3f4f6; }
+.ed-dr-tools input { flex:1; min-width:0; font-size:13px; padding:6px 10px; border:1px solid #d1d5db; border-radius:6px; }
+.ed-dr-lista { flex:1; overflow-y:auto; padding:6px 18px 24px; }
+.ed-dr-grupo { margin-top:12px; }
+.ed-dr-emaus { font-size:12px; font-weight:700; color:#374151; text-transform:uppercase; letter-spacing:.03em; display:flex; justify-content:space-between; gap:8px; border-bottom:1px solid #e5e7eb; padding-bottom:3px; }
+.ed-dr-emaus span { font-weight:400; color:#6b7280; text-transform:none; letter-spacing:0; }
+.ed-dr-ee { font-size:14px; color:#111827; padding:6px 0 6px 10px; border-bottom:1px solid #f3f4f6; display:flex; justify-content:space-between; gap:8px; }
+.ed-dr-ee small { color:#6b7280; white-space:nowrap; }
+.ed-dr-msg { padding:28px 0; text-align:center; color:#6b7280; font-size:14px; }
 </style>
+
+<div id="ed-dr-fondo" class="ed-dr-fondo"></div>
+<aside id="ed-drawer" class="ed-drawer" role="dialog" aria-modal="true" aria-labelledby="ed-dr-titulo" aria-hidden="true">
+  <div class="ed-dr-head">
+    <div><h2 id="ed-dr-titulo"></h2><p id="ed-dr-sub"></p></div>
+    <button type="button" class="ed-dr-x" id="ed-dr-cerrar" aria-label="Cerrar">&times;</button>
+  </div>
+  <div class="ed-dr-tools">
+    <input type="search" id="ed-dr-buscar" placeholder="Buscar Emaús o espacio…" aria-label="Buscar en la lista">
+    <button type="button" class="btn btn-sm btn-outline-secondary" id="ed-dr-csv"><i class="bi bi-download"></i> CSV</button>
+  </div>
+  <div class="ed-dr-lista" id="ed-dr-lista"></div>
+</aside>
 
 <script src="/js/env.js"></script>
 <script src="/js/api.js"></script>
@@ -2079,7 +2125,7 @@ async function iniciarEdilicias() {
     document.getElementById('ed-emaus').addEventListener('change', () => { limpiarFiltrosCascada('ed','emaus'); cargarFiltrosEd(); });
     document.getElementById('btn-ed-filtrar').addEventListener('click', cargarEdilicias);
     document.getElementById('btn-ed-export').addEventListener('click', exportarEdilicias);
-    document.getElementById('btn-ed-pdf').addEventListener('click', () => exportarPDF('ed', 'EE - Características edilicias', true));
+    document.getElementById('btn-ed-pdf').addEventListener('click', () => exportarPDF('ed', 'EE - Características edilicias', true));    edIniciarPanel();
   }
   cargarEdilicias();
 }
@@ -2112,10 +2158,16 @@ async function cargarFiltrosEd() {
   } catch(e) { console.warn('filtros ed', e); }
 }
 
-function edBarras(items, labelKey, pctKey, cantKey, color, labelWidth) {
+function edAttr(v) { return String(v).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;'); }
+// Atributos que vuelven clicable una barra/porción: al tocarla se abre el panel con los espacios de esa categoría.
+function edClic(dim, valor) {
+  return dim ? ` data-ed-dim="${dim}" data-ed-val="${edAttr(valor)}" role="button" tabindex="0" aria-label="Ver los espacios de: ${edAttr(valor)}"` : '';
+}
+
+function edBarras(items, labelKey, pctKey, cantKey, color, labelWidth, dim) {
   if (!items || !items.length) return '<p class="text-muted" style="font-size:13px">Sin datos</p>';
   return items.map(item => `
-    <div class="ae-bar-row">
+    <div class="ae-bar-row${dim ? ' ed-click' : ''}"${edClic(dim, item[labelKey])}>
       <div class="ae-bar-label" style="width:${labelWidth || 200}px">${item[labelKey]}</div>
       <div class="ae-bar-track">
         <div class="ae-bar-fill" style="width:${Math.min(item[pctKey],75)}%;background:${color}">
@@ -2134,6 +2186,7 @@ async function cargarEdilicias() {
   appendMultiSelect(params, 'emaus_id', 'ed-emaus');
   appendMultiSelect(params, 'ee_id', 'ed-ee');
   try {
+    edParams = params.toString();
     const d = await api.get('/tablero/edilicias?' + params.toString());
     if (!d.total_ee) { contenido.innerHTML = '<p class="text-muted text-center py-4">Sin datos para el período seleccionado.</p>'; return; }
 
@@ -2141,47 +2194,48 @@ async function cargarEdilicias() {
 
     const recreacionDonut = itDonut(
       (d.espacio_recreacion || []).map(x => ({ valor: x.label, cantidad: x.cantidad })),
-      ED_RECREACION_COLORS, 'EEs relevados', N,
+      ED_RECREACION_COLORS, 'EEs relevados', N, 'espacio_recreacion',
     );
-    const rampaDonut = itDonut(d.rampa || [], ED_RAMPA_COLORS, 'EEs relevados', N);
+    const rampaDonut = itDonut(d.rampa || [], ED_RAMPA_COLORS, 'EEs relevados', N, 'rampa');
 
     contenido.innerHTML = `
-      <p class="ae-info">${N} EEs relevados</p>
+      <p class="ae-info" style="margin-bottom:4px">${N} EEs relevados</p>
+      <p class="ed-pista"><i class="bi bi-hand-index-thumb"></i> Hacé clic en una barra o en una categoría de los gráficos de torta para ver qué espacios la tienen.</p>
 
       <div style="margin-bottom:32px;max-width:520px;margin-left:auto;margin-right:auto">
         <div class="ae-bars-title" style="text-align:center">Titularidad</div>
-        ${edBarras(d.titularidad, 'label', 'pct', 'cantidad', '#a855f7', 220)}
+        ${edBarras(d.titularidad, 'label', 'pct', 'cantidad', '#a855f7', 220, 'titularidad')}
       </div>
 
       <div style="display:grid;grid-template-columns:1fr 1fr;gap:32px;margin-bottom:32px">
         <div>
           <div class="ae-bars-title">Tipo de zona</div>
-          ${edBarras(d.zonas, 'label', 'pct', 'cantidad', '#6366f1', 220)}
+          ${edBarras(d.zonas, 'label', 'pct', 'cantidad', '#6366f1', 220, 'zonas')}
         </div>
         <div>
           <div class="ae-bars-title">Tipo de construcción</div>
-          ${edBarras(d.construccion, 'label', 'pct', 'cantidad', '#0ea5e9', 220)}
+          ${edBarras(d.construccion, 'label', 'pct', 'cantidad', '#0ea5e9', 220, 'construccion')}
         </div>
       </div>
 
       <div style="margin-bottom:32px;max-width:520px">
         <div class="ae-bars-title">Acceso principal</div>
-        ${edBarras(d.acceso_principal, 'label', 'pct', 'cantidad', '#14b8a6', 220)}
+        ${edBarras(d.acceso_principal, 'label', 'pct', 'cantidad', '#14b8a6', 220, 'acceso_principal')}
       </div>
 
       <div style="margin-bottom:32px">
         <div class="ae-bars-title">Ambientes <span style="font-weight:400;color:#6b7280;font-size:13px">(% EEs que tienen)</span></div>
-        ${edBarras(d.ambientes, 'label', 'pct', 'cantidad', '#10b981', 240)}
+        ${edBarras(d.ambientes, 'label', 'pct', 'cantidad', '#10b981', 240, 'ambientes')}
       </div>
 
       <div style="display:grid;grid-template-columns:1fr 1fr;gap:32px;margin-bottom:32px">
         <div>
           <div class="ae-bars-title">Cantidad de baños por espacio <span style="font-weight:400;color:#6b7280;font-size:13px">(% EEs)</span></div>
-          ${edBarras(d.banios, 'label', 'pct', 'cantidad', '#06b6d4', 130)}
+          ${edBarras(d.banios, 'label', 'pct', 'cantidad', '#06b6d4', 130, 'banios')}
         </div>
         <div>
           <div class="ae-bars-title">Prioridades de infraestructura <span style="font-weight:400;color:#6b7280;font-size:13px">(% EEs que la marcaron)</span></div>
-          ${edBarras(d.prioridades_infra, 'label', 'pct', 'cantidad', '#f97316', 150)}
+          ${edBarras(d.prioridades_infra, 'label', 'pct', 'cantidad', '#f97316', 150, 'prioridades_infra')}
           <p class="text-muted" style="font-size:12px;margin:8px 0 0">${d.ee_con_prioridades} de ${N} EEs marcaron al menos una prioridad; cada EE puede marcar varias.</p>
         </div>
       </div>
@@ -2194,18 +2248,18 @@ async function cargarEdilicias() {
 
       <div style="margin-bottom:32px">
         <div class="ae-bars-title">Servicios <span style="font-weight:400;color:#6b7280;font-size:13px">(% EEs que tienen)</span></div>
-        ${edBarras(d.servicios, 'label', 'pct', 'cantidad', '#f59e0b', 240)}
+        ${edBarras(d.servicios, 'label', 'pct', 'cantidad', '#f59e0b', 240, 'servicios')}
       </div>
 
       <div style="display:grid;grid-template-columns:1fr 1fr;gap:32px;margin-bottom:32px">
         <div>
           <div class="ae-bars-title">Equipamiento cocina <span style="font-weight:400;color:#6b7280;font-size:13px">(% EEs)</span></div>
-          ${edBarras(d.equipos_cocina, 'label', 'pct', 'cantidad', '#ef4444', 200)}
+          ${edBarras(d.equipos_cocina, 'label', 'pct', 'cantidad', '#ef4444', 200, 'equipos_cocina')}
         </div>
         <div>
           <div class="ae-bars-title">Equipamiento informático <span style="font-weight:400;color:#6b7280;font-size:13px">(% EEs)</span></div>
           ${d.equipos_informatico && d.equipos_informatico.length ? d.equipos_informatico.map(item => `
-            <div class="ae-bar-row">
+            <div class="ae-bar-row ed-click"${edClic('equipos_informatico', item.label)}>
               <div class="ae-bar-label" style="width:180px">${item.label}</div>
               <div class="ae-bar-track">
                 <div class="ae-bar-fill" style="width:${Math.min(item.pct,75)}%;background:#8b5cf6">
@@ -2224,6 +2278,89 @@ async function cargarEdilicias() {
   } catch(e) {
     contenido.innerHTML = `<p class="text-danger">Error: ${e.message}</p>`;
   }
+}
+
+// ── Panel lateral: espacios de la categoría elegida en un gráfico de Características edilicias ──
+let edParams = '';       // filtros usados en el último gráfico dibujado (la lista siempre coincide con lo que se ve)
+let edItems = [];
+let edDrawerSel = null;  // categoría abierta {dim, val, titulo}
+let edUltimoFoco = null;
+const ED_DIM_TITULO = {
+  titularidad: 'Titularidad', zonas: 'Tipo de zona', construccion: 'Tipo de construcción', acceso_principal: 'Acceso principal',
+  ambientes: 'Ambientes', banios: 'Cantidad de baños por espacio', prioridades_infra: 'Prioridades de infraestructura',
+  servicios: 'Servicios', equipos_cocina: 'Equipamiento cocina', equipos_informatico: 'Equipamiento informático',
+  espacio_recreacion: 'Espacio de recreación', rampa: 'Rampa de acceso para discapacidad',
+};
+
+function edEsc(t) { return String(t ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); }
+
+function edCerrarPanel() {
+  document.getElementById('ed-drawer').classList.remove('abierto');
+  document.getElementById('ed-drawer').setAttribute('aria-hidden', 'true');
+  document.getElementById('ed-dr-fondo').classList.remove('abierto');
+  document.querySelectorAll('.ed-activo').forEach(e => e.classList.remove('ed-activo'));
+  edDrawerSel = null;
+  if (edUltimoFoco && document.contains(edUltimoFoco)) edUltimoFoco.focus();
+}
+
+function edDibujarLista() {
+  const q = document.getElementById('ed-dr-buscar').value.trim().toLowerCase();
+  const lista = document.getElementById('ed-dr-lista');
+  const items = edItems.filter(i => !q || `${i.emaus} ${i.ee}`.toLowerCase().includes(q));
+  if (!items.length) { lista.innerHTML = `<div class="ed-dr-msg">${q ? 'Ningún espacio coincide con la búsqueda.' : 'No hay espacios en esta categoría.'}</div>`; return; }
+  const grupos = new Map();
+  items.forEach(i => { if (!grupos.has(i.emaus)) grupos.set(i.emaus, []); grupos.get(i.emaus).push(i); });
+  lista.innerHTML = [...grupos].map(([emaus, ees]) => `
+    <div class="ed-dr-grupo">
+      <div class="ed-dr-emaus">${edEsc(emaus)}<span>${edEsc(ees[0].provincia || '')}</span></div>
+      ${ees.map(e => `<div class="ed-dr-ee"><span>${edEsc(e.ee)}</span>${e.detalle ? `<small>${edEsc(e.detalle)}</small>` : ''}</div>`).join('')}
+    </div>`).join('');
+}
+
+async function edAbrirPanel(el) {
+  const dim = el.dataset.edDim, val = el.dataset.edVal;
+  edUltimoFoco = el;
+  document.querySelectorAll('.ed-activo').forEach(e => e.classList.remove('ed-activo'));
+  document.querySelectorAll('.ed-click').forEach(e => { if (e.dataset.edDim === dim && e.dataset.edVal === val) e.classList.add('ed-activo'); });
+  edDrawerSel = { dim, val, titulo: ED_DIM_TITULO[dim] || dim };
+  document.getElementById('ed-dr-titulo').textContent = val;
+  document.getElementById('ed-dr-sub').textContent = edDrawerSel.titulo;
+  document.getElementById('ed-dr-buscar').value = '';
+  document.getElementById('ed-dr-lista').innerHTML = '<div class="ed-dr-msg">Cargando…</div>';
+  const dr = document.getElementById('ed-drawer');
+  dr.classList.add('abierto'); dr.setAttribute('aria-hidden', 'false');
+  document.getElementById('ed-dr-fondo').classList.add('abierto');
+  document.getElementById('ed-dr-cerrar').focus();
+  try {
+    const p = new URLSearchParams(edParams);
+    p.set('dimension', dim); p.set('valor', val);
+    const r = await api.get('/tablero/edilicias/espacios?' + p.toString());
+    if (!edDrawerSel || edDrawerSel.dim !== dim || edDrawerSel.val !== val) return;  // se abrió otra categoría mientras cargaba
+    edItems = r.items;
+    document.getElementById('ed-dr-sub').textContent = `${edDrawerSel.titulo} · ${r.total} ${r.total === 1 ? 'espacio' : 'espacios'}`;
+    edDibujarLista();
+  } catch (e) {
+    document.getElementById('ed-dr-lista').innerHTML = `<div class="ed-dr-msg text-danger">No se pudo cargar la lista: ${edEsc(e.message)}</div>`;
+  }
+}
+
+function edIniciarPanel() {
+  const cont = document.getElementById('ed-contenido');
+  cont.addEventListener('click', ev => { const el = ev.target.closest('[data-ed-dim]'); if (el) edAbrirPanel(el); });
+  cont.addEventListener('keydown', ev => {
+    if (ev.key !== 'Enter' && ev.key !== ' ') return;
+    const el = ev.target.closest('[data-ed-dim]'); if (el) { ev.preventDefault(); edAbrirPanel(el); }
+  });
+  document.getElementById('ed-dr-cerrar').addEventListener('click', edCerrarPanel);
+  document.getElementById('ed-dr-fondo').addEventListener('click', edCerrarPanel);
+  document.addEventListener('keydown', ev => { if (ev.key === 'Escape' && edDrawerSel) edCerrarPanel(); });
+  document.getElementById('ed-dr-buscar').addEventListener('input', edDibujarLista);
+  document.getElementById('ed-dr-csv').addEventListener('click', () => {
+    if (!edDrawerSel) return;
+    const pa = new URLSearchParams(edParams);
+    descargarCSV(`tablero_edilicias_${edDrawerSel.dim}_${edDrawerSel.val.replace(/[^\wÀ-ÿ]+/g, '_')}_${pa.get('anio')}_S${pa.get('semestre')}.csv`,
+      edItems.map(i => ({ 'Emaús': i.emaus, 'Espacio educativo': i.ee, 'Provincia': i.provincia, 'Categoría': `${edDrawerSel.titulo}: ${edDrawerSel.val}`, 'Detalle': i.detalle })));
+  });
 }
 
 // ── Tab Grupo Motor ──
@@ -2387,7 +2524,7 @@ const IT_FREQ_COLORS = {
   'Sin dato':                    '#d1d5db',
 };
 
-function itDonut(items, colorMap, totalLabel, totalValor) {
+function itDonut(items, colorMap, totalLabel, totalValor, dim) {
   const cx = 100, cy = 100, r = 70, stroke = 28;
   const itemsSinDato = items.filter(f => !['Sin dato', 'Sin respuesta'].includes(f.valor || f.actividad || f.espacio || f.rol));
   const total = itemsSinDato.reduce((s, f) => s + f.cantidad, 0);
@@ -2403,7 +2540,7 @@ function itDonut(items, colorMap, totalLabel, totalValor) {
     const large = angle > Math.PI ? 1 : 0;
     const key = f.valor || f.actividad || f.espacio || f.rol;
     const color = colorMap[key] || '#9ca3af';
-    paths += `<path d="M${cx},${cy} L${x1},${y1} A${r},${r} 0 ${large},1 ${x2},${y2} Z" fill="${color}" opacity="0.9">
+    paths += `<path${dim ? ' class="ed-click"' + edClic(dim, key) : ''} d="M${cx},${cy} L${x1},${y1} A${r},${r} 0 ${large},1 ${x2},${y2} Z" fill="${color}" opacity="0.9">
       <title>${key}: ${f.cantidad} (${pctLocal}%)</title></path>`;
     startAngle += angle;
   });
@@ -2417,7 +2554,7 @@ function itDonut(items, colorMap, totalLabel, totalValor) {
     const key = f.valor || f.actividad || f.espacio || f.rol;
     const color = colorMap[key] || '#9ca3af';
     const pctLocal = (f.cantidad / total * 100).toFixed(1);
-    return `<div class="ae-legend-item">
+    return `<div class="ae-legend-item${dim ? ' ed-click' : ''}"${edClic(dim, key)}>
       <div class="ae-legend-dot" style="background:${color}"></div>
       <span>${key} — ${pctLocal}%</span>
     </div>`;
