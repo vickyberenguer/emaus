@@ -519,6 +519,7 @@
   <div id="part-error" class="alert alert-danger mx-0 mb-3" style="display:none"></div>
 
   <div id="part-contenido">
+  <p class="ed-pista" style="margin-bottom:10px"><i class="bi bi-hand-index-thumb"></i> Hacé clic en una barra de Asistentes, Colaboradores, Voluntarios o Programas para ver qué espacios aportan esa cantidad.</p>
   <!-- Fila 1: cobertura -->
   <div class="part-progs cinco" style="margin-bottom:18px">
     <div class="prog-card">
@@ -1004,6 +1005,13 @@
 .ae-legend-item.ed-click { padding:2px 8px; }
 .ae-legend-item.ed-click:hover { background:#eef2ff; }
 .ed-pista { font-size:12px; color:#6b7280; margin:0 0 14px; }
+.prog-row.ed-click { padding:2px 4px; margin:0 -4px; }
+.prog-row.ed-click:hover, .prog-row.ed-click:focus-visible { background:#f3f4f6; }
+.prog-row.ed-activo { background:#e0e7ff; }
+.acc-seg.ed-click { border-radius:0; }
+.acc-seg.ed-click:hover, .acc-seg.ed-click:focus-visible { filter:brightness(.85); outline-offset:-2px; }
+.ayj-fila.ed-click { padding:6px 8px; margin-left:-8px; margin-right:-8px; }
+.ayj-fila.ed-click:hover { background:#f9fafb; }
 
 /* Panel lateral con los espacios de la categoría elegida */
 .ed-dr-fondo { position:fixed; inset:0; background:rgba(17,24,39,.18); z-index:1040; opacity:0; visibility:hidden; transition:opacity .2s; }
@@ -1369,6 +1377,7 @@ async function cargarParticipantes() {
   appendMultiSelect(params, 'ee_id', 'part-ee');
 
   try {
+    drParams.participantes = params.toString();
     partDatos = await api.get('/tablero/participantes?' + params.toString());
     renderParticipantes(partDatos);
   } catch(e) {
@@ -1796,29 +1805,29 @@ function renderParticipantes(d) {
     d.asistentes['25_35'], d.asistentes['35_50'], d.asistentes['mas_50'], 1);
 
   document.getElementById('part-age-bars').innerHTML = `
-    <div class="prog-row"><span class="prog-lbl">0 a 6 años</span>${progBar(d.asistentes['0_6'], maxAge,'#93c5fd')}<span class="prog-val" style="color:#1e40af">${n(d.asistentes['0_6'])}</span><span class="prog-val" style="color:#be185d;font-size:.75rem;width:auto;min-width:84px;white-space:nowrap;margin-left:6px" title="De ellas, mujeres (y % sobre los asistentes de esa franja)">♀ ${n((d.asistentes_mujeres||{})['0_6']||0)}${pctDe((d.asistentes_mujeres||{})['0_6'], d.asistentes['0_6'])}</span></div>
-    <div class="prog-row"><span class="prog-lbl">7 a 14 años</span>${progBar(d.asistentes['7_14'], maxAge,'#93c5fd')}<span class="prog-val" style="color:#1e40af">${n(d.asistentes['7_14'])}</span><span class="prog-val" style="color:#be185d;font-size:.75rem;width:auto;min-width:84px;white-space:nowrap;margin-left:6px" title="De ellas, mujeres (y % sobre los asistentes de esa franja)">♀ ${n((d.asistentes_mujeres||{})['7_14']||0)}${pctDe((d.asistentes_mujeres||{})['7_14'], d.asistentes['7_14'])}</span></div>
-    <div class="prog-row"><span class="prog-lbl">15 a 24 años</span>${progBar(d.asistentes['15_24'], maxAge,'#93c5fd')}<span class="prog-val" style="color:#1e40af">${n(d.asistentes['15_24'])}</span><span class="prog-val" style="color:#be185d;font-size:.75rem;width:auto;min-width:84px;white-space:nowrap;margin-left:6px" title="De ellas, mujeres (y % sobre los asistentes de esa franja)">♀ ${n((d.asistentes_mujeres||{})['15_24']||0)}${pctDe((d.asistentes_mujeres||{})['15_24'], d.asistentes['15_24'])}</span></div>
-    <div class="prog-row"><span class="prog-lbl">25 a 34 años</span>${progBar(d.asistentes['25_35'], maxAge,'#93c5fd')}<span class="prog-val" style="color:#1e40af">${n(d.asistentes['25_35'])}</span><span class="prog-val" style="color:#be185d;font-size:.75rem;width:auto;min-width:84px;white-space:nowrap;margin-left:6px" title="De ellas, mujeres (y % sobre los asistentes de esa franja)">♀ ${n((d.asistentes_mujeres||{})['25_35']||0)}${pctDe((d.asistentes_mujeres||{})['25_35'], d.asistentes['25_35'])}</span></div>
-    <div class="prog-row"><span class="prog-lbl">35 a 50 años</span>${progBar(d.asistentes['35_50'], maxAge,'#93c5fd')}<span class="prog-val" style="color:#1e40af">${n(d.asistentes['35_50'])}</span><span class="prog-val" style="color:#be185d;font-size:.75rem;width:auto;min-width:84px;white-space:nowrap;margin-left:6px" title="De ellas, mujeres (y % sobre los asistentes de esa franja)">♀ ${n((d.asistentes_mujeres||{})['35_50']||0)}${pctDe((d.asistentes_mujeres||{})['35_50'], d.asistentes['35_50'])}</span></div>
-    <div class="prog-row"><span class="prog-lbl">Más de 50</span>${progBar(d.asistentes['mas_50'], maxAge,'#93c5fd')}<span class="prog-val" style="color:#1e40af">${n(d.asistentes['mas_50'])}</span><span class="prog-val" style="color:#be185d;font-size:.75rem;width:auto;min-width:84px;white-space:nowrap;margin-left:6px" title="De ellas, mujeres (y % sobre los asistentes de esa franja)">♀ ${n((d.asistentes_mujeres||{})['mas_50']||0)}${pctDe((d.asistentes_mujeres||{})['mas_50'], d.asistentes['mas_50'])}</span></div>`;
+    <div class="prog-row ed-click"${drClic('participantes', 'asistentes_edad', '0_6', { label: '0 a 6 años', titulo: 'Asistentes por franja etaria' })}><span class="prog-lbl">0 a 6 años</span>${progBar(d.asistentes['0_6'], maxAge,'#93c5fd')}<span class="prog-val" style="color:#1e40af">${n(d.asistentes['0_6'])}</span><span class="prog-val" style="color:#be185d;font-size:.75rem;width:auto;min-width:84px;white-space:nowrap;margin-left:6px" title="De ellas, mujeres (y % sobre los asistentes de esa franja)">♀ ${n((d.asistentes_mujeres||{})['0_6']||0)}${pctDe((d.asistentes_mujeres||{})['0_6'], d.asistentes['0_6'])}</span></div>
+    <div class="prog-row ed-click"${drClic('participantes', 'asistentes_edad', '7_14', { label: '7 a 14 años', titulo: 'Asistentes por franja etaria' })}><span class="prog-lbl">7 a 14 años</span>${progBar(d.asistentes['7_14'], maxAge,'#93c5fd')}<span class="prog-val" style="color:#1e40af">${n(d.asistentes['7_14'])}</span><span class="prog-val" style="color:#be185d;font-size:.75rem;width:auto;min-width:84px;white-space:nowrap;margin-left:6px" title="De ellas, mujeres (y % sobre los asistentes de esa franja)">♀ ${n((d.asistentes_mujeres||{})['7_14']||0)}${pctDe((d.asistentes_mujeres||{})['7_14'], d.asistentes['7_14'])}</span></div>
+    <div class="prog-row ed-click"${drClic('participantes', 'asistentes_edad', '15_24', { label: '15 a 24 años', titulo: 'Asistentes por franja etaria' })}><span class="prog-lbl">15 a 24 años</span>${progBar(d.asistentes['15_24'], maxAge,'#93c5fd')}<span class="prog-val" style="color:#1e40af">${n(d.asistentes['15_24'])}</span><span class="prog-val" style="color:#be185d;font-size:.75rem;width:auto;min-width:84px;white-space:nowrap;margin-left:6px" title="De ellas, mujeres (y % sobre los asistentes de esa franja)">♀ ${n((d.asistentes_mujeres||{})['15_24']||0)}${pctDe((d.asistentes_mujeres||{})['15_24'], d.asistentes['15_24'])}</span></div>
+    <div class="prog-row ed-click"${drClic('participantes', 'asistentes_edad', '25_35', { label: '25 a 34 años', titulo: 'Asistentes por franja etaria' })}><span class="prog-lbl">25 a 34 años</span>${progBar(d.asistentes['25_35'], maxAge,'#93c5fd')}<span class="prog-val" style="color:#1e40af">${n(d.asistentes['25_35'])}</span><span class="prog-val" style="color:#be185d;font-size:.75rem;width:auto;min-width:84px;white-space:nowrap;margin-left:6px" title="De ellas, mujeres (y % sobre los asistentes de esa franja)">♀ ${n((d.asistentes_mujeres||{})['25_35']||0)}${pctDe((d.asistentes_mujeres||{})['25_35'], d.asistentes['25_35'])}</span></div>
+    <div class="prog-row ed-click"${drClic('participantes', 'asistentes_edad', '35_50', { label: '35 a 50 años', titulo: 'Asistentes por franja etaria' })}><span class="prog-lbl">35 a 50 años</span>${progBar(d.asistentes['35_50'], maxAge,'#93c5fd')}<span class="prog-val" style="color:#1e40af">${n(d.asistentes['35_50'])}</span><span class="prog-val" style="color:#be185d;font-size:.75rem;width:auto;min-width:84px;white-space:nowrap;margin-left:6px" title="De ellas, mujeres (y % sobre los asistentes de esa franja)">♀ ${n((d.asistentes_mujeres||{})['35_50']||0)}${pctDe((d.asistentes_mujeres||{})['35_50'], d.asistentes['35_50'])}</span></div>
+    <div class="prog-row ed-click"${drClic('participantes', 'asistentes_edad', 'mas_50', { label: 'Más de 50', titulo: 'Asistentes por franja etaria' })}><span class="prog-lbl">Más de 50</span>${progBar(d.asistentes['mas_50'], maxAge,'#93c5fd')}<span class="prog-val" style="color:#1e40af">${n(d.asistentes['mas_50'])}</span><span class="prog-val" style="color:#be185d;font-size:.75rem;width:auto;min-width:84px;white-space:nowrap;margin-left:6px" title="De ellas, mujeres (y % sobre los asistentes de esa franja)">♀ ${n((d.asistentes_mujeres||{})['mas_50']||0)}${pctDe((d.asistentes_mujeres||{})['mas_50'], d.asistentes['mas_50'])}</span></div>`;
 
   const maxColab = Math.max(d.colaboradores.grupo_motor, d.colaboradores.itinerancia, 1);
   document.getElementById('part-colab-bars').innerHTML = `
-    <div class="prog-row"><span class="prog-lbl">Grupo Motor</span>${progBar(d.colaboradores.grupo_motor, maxColab,'#c4b5fd')}<span class="prog-val" style="color:#7c3aed">${n(d.colaboradores.grupo_motor)}</span></div>
-    <div class="prog-row"><span class="prog-lbl">Itinerancia</span>${progBar(d.colaboradores.itinerancia, maxColab,'#c4b5fd')}<span class="prog-val" style="color:#7c3aed">${n(d.colaboradores.itinerancia)}</span></div>`;
+    <div class="prog-row ed-click"${drClic('participantes', 'colaboradores', 'grupo_motor', { titulo: 'Colaboradores — Grupo Motor' })}><span class="prog-lbl">Grupo Motor</span>${progBar(d.colaboradores.grupo_motor, maxColab,'#c4b5fd')}<span class="prog-val" style="color:#7c3aed">${n(d.colaboradores.grupo_motor)}</span></div>
+    <div class="prog-row ed-click"${drClic('participantes', 'colaboradores', 'itinerancia', { titulo: 'Colaboradores — Itinerancia' })}><span class="prog-lbl">Itinerancia</span>${progBar(d.colaboradores.itinerancia, maxColab,'#c4b5fd')}<span class="prog-val" style="color:#7c3aed">${n(d.colaboradores.itinerancia)}</span></div>`;
 
   // Voluntarios (personas por función; no se deduplican entre funciones)
   const vol = d.voluntarios || {};
   document.getElementById('part-vol-val').textContent = n(vol.total);
   const volFilas = [
-    ['Grupo Motor', vol.grupo_motor], ['Itinerancia', vol.itinerancia],
-    ['Alfabetizadores', vol.alfabetizadores], ['Educadores DALE', vol.educadores_dale],
-    ['Líderes PI', vol.pi_lideres], ['Capacitadoras PI', vol.pi_capacitadoras],
+    ['Grupo Motor', vol.grupo_motor, 'grupo_motor'], ['Itinerancia', vol.itinerancia, 'itinerancia'],
+    ['Alfabetizadores', vol.alfabetizadores, 'alfabetizadores'], ['Educadores DALE', vol.educadores_dale, 'educadores_dale'],
+    ['Líderes PI', vol.pi_lideres], ['Capacitadoras PI', vol.pi_capacitadoras],  // PI es por Emaús, no por EE: sin lista
   ];
   const maxVol = Math.max(...volFilas.map(f => f[1] || 0), 1);
-  document.getElementById('part-vol-bars').innerHTML = volFilas.map(([l, v]) =>
-    `<div class="prog-row"><span class="prog-lbl">${l}</span>${progBar(v || 0, maxVol, '#67e8f9')}<span class="prog-val" style="color:#0891b2">${n(v)}</span></div>`
+  document.getElementById('part-vol-bars').innerHTML = volFilas.map(([l, v, k]) =>
+    `<div class="prog-row${k ? ' ed-click' : ''}"${k ? drClic('participantes', 'voluntarios', k, { label: l, titulo: 'Voluntarios por función' }) : ''}><span class="prog-lbl">${l}</span>${progBar(v || 0, maxVol, '#67e8f9')}<span class="prog-val" style="color:#0891b2">${n(v)}</span></div>`
   ).join('');
 
   // Apoyo Escolar
@@ -1826,28 +1835,28 @@ function renderParticipantes(d) {
   const aeTotal = d.apoyo_escolar.primaria + d.apoyo_escolar.secundaria;
   document.getElementById('prog-ae-val').textContent = n(aeTotal);
   document.getElementById('prog-ae-body').innerHTML = `
-    <div class="prog-row"><span class="prog-lbl">Primaria</span>${progBar(d.apoyo_escolar.primaria, aeMax,'#fcd34d')}<span class="prog-val" style="color:#92400e">${n(d.apoyo_escolar.primaria)}</span></div>
-    <div class="prog-row"><span class="prog-lbl">Secundaria</span>${progBar(d.apoyo_escolar.secundaria, aeMax,'#fcd34d')}<span class="prog-val" style="color:#92400e">${n(d.apoyo_escolar.secundaria)}</span></div>`;
+    <div class="prog-row ed-click"${drClic('participantes', 'apoyo_escolar', 'primaria', { titulo: 'Apoyo Escolar — Primaria' })}><span class="prog-lbl">Primaria</span>${progBar(d.apoyo_escolar.primaria, aeMax,'#fcd34d')}<span class="prog-val" style="color:#92400e">${n(d.apoyo_escolar.primaria)}</span></div>
+    <div class="prog-row ed-click"${drClic('participantes', 'apoyo_escolar', 'secundaria', { titulo: 'Apoyo Escolar — Secundaria' })}><span class="prog-lbl">Secundaria</span>${progBar(d.apoyo_escolar.secundaria, aeMax,'#fcd34d')}<span class="prog-val" style="color:#92400e">${n(d.apoyo_escolar.secundaria)}</span></div>`;
 
   // Alfabetización
   const alfMax = Math.max(d.alfabetizacion['6_9'], d.alfabetizacion['10_14'], d.alfabetizacion['15_24'], d.alfabetizacion['25_mas'], d.alfabetizacion.alfabetizadores, 1);
   document.getElementById('prog-alfa-val').textContent = n(d.alfabetizacion.total);
   document.getElementById('prog-alfa-body').innerHTML = `
-    <div class="prog-row"><span class="prog-lbl">6 a 9 años</span>${progBar(d.alfabetizacion['6_9'], alfMax,'#6ee7b7')}<span class="prog-val" style="color:#065f46">${n(d.alfabetizacion['6_9'])}</span></div>
-    <div class="prog-row"><span class="prog-lbl">10 a 14 años</span>${progBar(d.alfabetizacion['10_14'], alfMax,'#6ee7b7')}<span class="prog-val" style="color:#065f46">${n(d.alfabetizacion['10_14'])}</span></div>
-    <div class="prog-row"><span class="prog-lbl">15 a 24 años</span>${progBar(d.alfabetizacion['15_24'], alfMax,'#6ee7b7')}<span class="prog-val" style="color:#065f46">${n(d.alfabetizacion['15_24'])}</span></div>
-    <div class="prog-row"><span class="prog-lbl">25 o más</span>${progBar(d.alfabetizacion['25_mas'], alfMax,'#6ee7b7')}<span class="prog-val" style="color:#065f46">${n(d.alfabetizacion['25_mas'])}</span></div>
-    <div class="prog-row"><span class="prog-lbl">Alfabetizadores</span>${progBar(d.alfabetizacion.alfabetizadores, alfMax,'#a7f3d0')}<span class="prog-val" style="color:#065f46">${n(d.alfabetizacion.alfabetizadores)}</span></div>`;
+    <div class="prog-row ed-click"${drClic('participantes', 'alfabetizacion', '6_9', { titulo: 'Alfabetización — 6 a 9 años' })}><span class="prog-lbl">6 a 9 años</span>${progBar(d.alfabetizacion['6_9'], alfMax,'#6ee7b7')}<span class="prog-val" style="color:#065f46">${n(d.alfabetizacion['6_9'])}</span></div>
+    <div class="prog-row ed-click"${drClic('participantes', 'alfabetizacion', '10_14', { titulo: 'Alfabetización — 10 a 14 años' })}><span class="prog-lbl">10 a 14 años</span>${progBar(d.alfabetizacion['10_14'], alfMax,'#6ee7b7')}<span class="prog-val" style="color:#065f46">${n(d.alfabetizacion['10_14'])}</span></div>
+    <div class="prog-row ed-click"${drClic('participantes', 'alfabetizacion', '15_24', { titulo: 'Alfabetización — 15 a 24 años' })}><span class="prog-lbl">15 a 24 años</span>${progBar(d.alfabetizacion['15_24'], alfMax,'#6ee7b7')}<span class="prog-val" style="color:#065f46">${n(d.alfabetizacion['15_24'])}</span></div>
+    <div class="prog-row ed-click"${drClic('participantes', 'alfabetizacion', '25_mas', { titulo: 'Alfabetización — 25 o más' })}><span class="prog-lbl">25 o más</span>${progBar(d.alfabetizacion['25_mas'], alfMax,'#6ee7b7')}<span class="prog-val" style="color:#065f46">${n(d.alfabetizacion['25_mas'])}</span></div>
+    <div class="prog-row ed-click"${drClic('participantes', 'alfabetizacion', 'alfabetizadores', { titulo: 'Alfabetización — Alfabetizadores' })}><span class="prog-lbl">Alfabetizadores</span>${progBar(d.alfabetizacion.alfabetizadores, alfMax,'#a7f3d0')}<span class="prog-val" style="color:#065f46">${n(d.alfabetizacion.alfabetizadores)}</span></div>`;
 
   // DALE
   const daleMax = Math.max(d.dale['6_9'], d.dale['10_14'], d.dale['15_24'], d.dale['25_mas'], d.dale.educadores, 1);
   document.getElementById('prog-dale-val').textContent = n(d.dale.total);
   document.getElementById('prog-dale-body').innerHTML = `
-    <div class="prog-row"><span class="prog-lbl">6 a 9 años</span>${progBar(d.dale['6_9'], daleMax,'#fed7aa')}<span class="prog-val" style="color:#9a3412">${n(d.dale['6_9'])}</span></div>
-    <div class="prog-row"><span class="prog-lbl">10 a 14 años</span>${progBar(d.dale['10_14'], daleMax,'#fed7aa')}<span class="prog-val" style="color:#9a3412">${n(d.dale['10_14'])}</span></div>
-    <div class="prog-row"><span class="prog-lbl">15 a 24 años</span>${progBar(d.dale['15_24'], daleMax,'#fed7aa')}<span class="prog-val" style="color:#9a3412">${n(d.dale['15_24'])}</span></div>
-    <div class="prog-row"><span class="prog-lbl">25 o más</span>${progBar(d.dale['25_mas'], daleMax,'#fed7aa')}<span class="prog-val" style="color:#9a3412">${n(d.dale['25_mas'])}</span></div>
-    <div class="prog-row"><span class="prog-lbl">Educadores Dale</span>${progBar(d.dale.educadores, daleMax,'#ffedd5')}<span class="prog-val" style="color:#9a3412">${n(d.dale.educadores)}</span></div>`;
+    <div class="prog-row ed-click"${drClic('participantes', 'dale', '6_9', { titulo: 'DALE — 6 a 9 años' })}><span class="prog-lbl">6 a 9 años</span>${progBar(d.dale['6_9'], daleMax,'#fed7aa')}<span class="prog-val" style="color:#9a3412">${n(d.dale['6_9'])}</span></div>
+    <div class="prog-row ed-click"${drClic('participantes', 'dale', '10_14', { titulo: 'DALE — 10 a 14 años' })}><span class="prog-lbl">10 a 14 años</span>${progBar(d.dale['10_14'], daleMax,'#fed7aa')}<span class="prog-val" style="color:#9a3412">${n(d.dale['10_14'])}</span></div>
+    <div class="prog-row ed-click"${drClic('participantes', 'dale', '15_24', { titulo: 'DALE — 15 a 24 años' })}><span class="prog-lbl">15 a 24 años</span>${progBar(d.dale['15_24'], daleMax,'#fed7aa')}<span class="prog-val" style="color:#9a3412">${n(d.dale['15_24'])}</span></div>
+    <div class="prog-row ed-click"${drClic('participantes', 'dale', '25_mas', { titulo: 'DALE — 25 o más' })}><span class="prog-lbl">25 o más</span>${progBar(d.dale['25_mas'], daleMax,'#fed7aa')}<span class="prog-val" style="color:#9a3412">${n(d.dale['25_mas'])}</span></div>
+    <div class="prog-row ed-click"${drClic('participantes', 'dale', 'educadores', { titulo: 'DALE — Educadores Dale' })}><span class="prog-lbl">Educadores Dale</span>${progBar(d.dale.educadores, daleMax,'#ffedd5')}<span class="prog-val" style="color:#9a3412">${n(d.dale.educadores)}</span></div>`;
 
   // AyJ
   document.getElementById('prog-ayj-val').textContent = n(d.ayj.total);
@@ -1934,6 +1943,7 @@ async function cargarAcciones() {
   appendMultiSelect(params, 'ee_id', 'acc-ee');
 
   try {
+    drParams.acciones = params.toString();
     const d = await api.get('/tablero/acciones?' + params.toString());
     renderAcciones(d);
   } catch(e) {
@@ -1941,17 +1951,22 @@ async function cargarAcciones() {
   }
 }
 
-function renderBarra(si, no, sin_dato, total) {
+function renderBarra(si, no, sin_dato, total, ctx) {
   if (!total) return '<span class="text-muted small">Sin datos</span>';
   const pSi  = (si  / total * 100).toFixed(1);
   const pNo  = (no  / total * 100).toFixed(1);
   const pSD  = (sin_dato / total * 100).toFixed(1);
+  // Cada tramo es clicable (si hay contexto y no está vacío): abre la lista de EE con esa respuesta
+  const seg = (cls, n, p, txt) => {
+    const clic = ctx && n ? drClic('acciones', ctx.dim, txt, { sub: ctx.sub, label: ctx.label, titulo: 'Respuesta: ' + txt }) : '';
+    return `<div class="acc-seg ${cls}${clic ? ' ed-click' : ''}" style="width:${p}%" title="${txt}: ${n} (${p}%)"${clic}></div>`;
+  };
   return `
     <div class="acc-barra-wrap">
       <div class="acc-barra">
-        <div class="acc-seg acc-si"  style="width:${pSi}%" title="Sí: ${si} (${pSi}%)"></div>
-        <div class="acc-seg acc-no"  style="width:${pNo}%" title="No: ${no} (${pNo}%)"></div>
-        <div class="acc-seg acc-sd"  style="width:${pSD}%" title="Sin dato: ${sin_dato} (${pSD}%)"></div>
+        ${seg('acc-si', si, pSi, 'Sí')}
+        ${seg('acc-no', no, pNo, 'No')}
+        ${seg('acc-sd', sin_dato, pSD, 'Sin dato')}
       </div>
       <span class="acc-pct-si">${pSi}%</span>
     </div>`;
@@ -1978,6 +1993,7 @@ function renderAcciones(d) {
       <span class="acc-dot acc-sd"></span> Sin dato &nbsp;
       <span class="text-muted small ms-2">${d.total_ee} EEs relevados</span>
       <span class="text-muted small ms-2"><i class="bi bi-chevron-right"></i> Clic en cada eje para ver el detalle</span>
+      <span class="text-muted small ms-2"><i class="bi bi-hand-index-thumb"></i> Clic en un tramo de la barra para ver qué espacios respondieron eso</span>
     </div>`;
 
   d.ejes.forEach((eje, idx) => {
@@ -1987,7 +2003,7 @@ function renderAcciones(d) {
       <div class="acc-eje-header" style="cursor:pointer" onclick="toggleAccEje(${idx})">
         <span class="acc-eje-nombre"><span class="acc-eje-chevron" id="acc-chevron-${idx}">&#9656;</span>${eje.eje}</span>
         <div class="acc-eje-barra-wrap">
-          ${renderBarra(ag.si, ag.no, ag.sin_dato, ag.total)}
+          ${renderBarra(ag.si, ag.no, ag.sin_dato, ag.total, { dim: 'eje', sub: eje.eje, label: eje.eje })}
         </div>
       </div>
       <div class="acc-eje-detalle" id="acc-detalle-${idx}">`;
@@ -1996,7 +2012,7 @@ function renderAcciones(d) {
       <div class="acc-accion-fila">
         <span class="acc-accion-nombre">${a.accion}</span>
         <div class="acc-accion-barra-wrap">
-          ${renderBarra(a.si, a.no, a.sin_dato, a.total)}
+          ${renderBarra(a.si, a.no, a.sin_dato, a.total, { dim: 'accion', sub: eje.eje + '||' + a.accion, label: a.accion })}
         </div>
       </div>`;
     }
@@ -2072,17 +2088,18 @@ async function cargarInternet() {
   appendMultiSelect(params, 'emaus_id', 'int-emaus');
   appendMultiSelect(params, 'ee_id', 'int-ee');
   try {
+    drParams.internet = params.toString();
     const d = await api.get('/tablero/internet?' + params.toString());
     if (!d.total_ee) { contenido.innerHTML = '<p class="text-muted text-center py-4">Sin datos para el período seleccionado.</p>'; return; }
 
     // Torta acceso a internet
-    const accesoDonut = itDonut(d.acceso, INT_COLORS, 'EEs relevados', d.total_ee);
+    const accesoDonut = itDonut(d.acceso, INT_COLORS, 'EEs relevados', d.total_ee, { tab: 'internet', dim: 'acceso', titulo: 'Acceso a internet' });
 
     // Barras motivos
     let motivosHtml = '';
     if (d.motivos.length) {
       const barrasMotivos = d.motivos.map(m => `
-        <div class="ae-bar-row">
+        <div class="ae-bar-row ed-click"${drClic('internet', 'motivo', m.motivo, { titulo: 'Motivo por el cual no tienen internet' })}>
           <div class="ae-bar-label" style="width:280px">${m.motivo}</div>
           <div class="ae-bar-track">
             <div class="ae-bar-fill" style="width:${Math.min(m.pct,75)}%;background:${INT_MOTIVO_COLOR}">
@@ -2097,7 +2114,8 @@ async function cargarInternet() {
     }
 
     contenido.innerHTML = `
-      <p class="ae-info">${d.total_ee} EEs relevados</p>
+      <p class="ae-info" style="margin-bottom:4px">${d.total_ee} EEs relevados</p>
+      ${DR_PISTA}
       <div style="max-width:420px;margin:0 auto">
         <div class="ae-bars-title">Acceso a internet</div>
         <div class="ae-donut-wrap">${accesoDonut.svg}</div>
@@ -2125,8 +2143,7 @@ async function iniciarEdilicias() {
     document.getElementById('ed-emaus').addEventListener('change', () => { limpiarFiltrosCascada('ed','emaus'); cargarFiltrosEd(); });
     document.getElementById('btn-ed-filtrar').addEventListener('click', cargarEdilicias);
     document.getElementById('btn-ed-export').addEventListener('click', exportarEdilicias);
-    document.getElementById('btn-ed-pdf').addEventListener('click', () => exportarPDF('ed', 'EE - Características edilicias', true));    edIniciarPanel();
-  }
+    document.getElementById('btn-ed-pdf').addEventListener('click', () => exportarPDF('ed', 'EE - Características edilicias', true));  }
   cargarEdilicias();
 }
 
@@ -2161,7 +2178,7 @@ async function cargarFiltrosEd() {
 function edAttr(v) { return String(v).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;'); }
 // Atributos que vuelven clicable una barra/porción: al tocarla se abre el panel con los espacios de esa categoría.
 function edClic(dim, valor) {
-  return dim ? ` data-ed-dim="${dim}" data-ed-val="${edAttr(valor)}" role="button" tabindex="0" aria-label="Ver los espacios de: ${edAttr(valor)}"` : '';
+  return dim ? drClic('edilicias', dim, valor) : '';
 }
 
 function edBarras(items, labelKey, pctKey, cantKey, color, labelWidth, dim) {
@@ -2186,7 +2203,7 @@ async function cargarEdilicias() {
   appendMultiSelect(params, 'emaus_id', 'ed-emaus');
   appendMultiSelect(params, 'ee_id', 'ed-ee');
   try {
-    edParams = params.toString();
+    drParams.edilicias = params.toString();
     const d = await api.get('/tablero/edilicias?' + params.toString());
     if (!d.total_ee) { contenido.innerHTML = '<p class="text-muted text-center py-4">Sin datos para el período seleccionado.</p>'; return; }
 
@@ -2280,11 +2297,6 @@ async function cargarEdilicias() {
   }
 }
 
-// ── Panel lateral: espacios de la categoría elegida en un gráfico de Características edilicias ──
-let edParams = '';       // filtros usados en el último gráfico dibujado (la lista siempre coincide con lo que se ve)
-let edItems = [];
-let edDrawerSel = null;  // categoría abierta {dim, val, titulo}
-let edUltimoFoco = null;
 const ED_DIM_TITULO = {
   titularidad: 'Titularidad', zonas: 'Tipo de zona', construccion: 'Tipo de construcción', acceso_principal: 'Acceso principal',
   ambientes: 'Ambientes', banios: 'Cantidad de baños por espacio', prioridades_infra: 'Prioridades de infraestructura',
@@ -2292,39 +2304,73 @@ const ED_DIM_TITULO = {
   espacio_recreacion: 'Espacio de recreación', rampa: 'Rampa de acceso para discapacidad',
 };
 
-function edEsc(t) { return String(t ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); }
+// ── Panel lateral: espacios (Emaús - EE) de la categoría elegida en cualquier gráfico del tablero ──
+// Cada barra/tramo/porción clicable lleva data-dr-* (ver drClic). Los filtros que se usan son los del último gráfico dibujado.
+let drParams = {};   // pestaña → filtros (querystring) del último gráfico dibujado
+let drItems = [];
+let drSel = null;    // categoría abierta {tab, dim, val, sub, label, titulo}
+let drUltimoFoco = null;
+const DR_PISTA = '<p class="ed-pista"><i class="bi bi-hand-index-thumb"></i> Hacé clic en una barra o categoría para ver qué espacios corresponden.</p>';
 
-function edCerrarPanel() {
+function drAttr(v) { return String(v).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;'); }
+// Atributos que vuelven clicable un elemento. o.label = título del panel (por defecto, el valor); o.sub = dato extra
+// para el backend; o.titulo = nombre del gráfico/respuesta que se muestra bajo el título.
+function drClic(tab, dim, valor, o = {}) {
+  return ` data-dr-tab="${tab}" data-dr-dim="${dim}" data-dr-val="${drAttr(valor)}"`
+    + (o.label ? ` data-dr-label="${drAttr(o.label)}"` : '')
+    + (o.sub ? ` data-dr-sub="${drAttr(o.sub)}"` : '')
+    + (o.titulo ? ` data-dr-titulo="${drAttr(o.titulo)}"` : '')
+    + ` role="button" tabindex="0" aria-label="Ver los espacios: ${drAttr(o.label || valor)}"`;
+}
+// `dim` puede ser un texto (gráficos de Características edilicias) o un objeto {tab, dim, titulo}.
+function drOf(dim, key) {
+  if (!dim) return '';
+  return typeof dim === 'string' ? edClic(dim, key) : drClic(dim.tab, dim.dim, key, { titulo: dim.titulo });
+}
+
+function drEsc(t) { return String(t ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); }
+
+function drCerrar() {
   document.getElementById('ed-drawer').classList.remove('abierto');
   document.getElementById('ed-drawer').setAttribute('aria-hidden', 'true');
   document.getElementById('ed-dr-fondo').classList.remove('abierto');
   document.querySelectorAll('.ed-activo').forEach(e => e.classList.remove('ed-activo'));
-  edDrawerSel = null;
-  if (edUltimoFoco && document.contains(edUltimoFoco)) edUltimoFoco.focus();
+  drSel = null;
+  if (drUltimoFoco && document.contains(drUltimoFoco)) drUltimoFoco.focus();
 }
 
-function edDibujarLista() {
+function drDibujarLista() {
   const q = document.getElementById('ed-dr-buscar').value.trim().toLowerCase();
   const lista = document.getElementById('ed-dr-lista');
-  const items = edItems.filter(i => !q || `${i.emaus} ${i.ee}`.toLowerCase().includes(q));
+  const items = drItems.filter(i => !q || `${i.emaus} ${i.ee}`.toLowerCase().includes(q));
   if (!items.length) { lista.innerHTML = `<div class="ed-dr-msg">${q ? 'Ningún espacio coincide con la búsqueda.' : 'No hay espacios en esta categoría.'}</div>`; return; }
+  const ordenPorDetalle = drItems.some(i => i.detalle) && drSel && ['asistentes_edad', 'colaboradores', 'voluntarios', 'apoyo_escolar', 'alfabetizacion', 'dale', 'nivel', 'situacion', 'rango'].includes(drSel.dim);
+  const fila = e => `<div class="ed-dr-ee"><span>${drEsc(e.ee)}</span>${e.detalle ? `<small>${drEsc(e.detalle)}</small>` : ''}</div>`;
+  if (ordenPorDetalle) {  // listas ordenadas por cantidad/puesto: se muestran planas "Emaús — EE" para conservar el orden
+    lista.innerHTML = items.map(e => `<div class="ed-dr-ee"><span><strong>${drEsc(e.ee)}</strong><br><small style="white-space:normal">${drEsc(e.emaus)}${e.provincia ? ' · ' + drEsc(e.provincia) : ''}</small></span>${e.detalle ? `<small>${drEsc(e.detalle)}</small>` : ''}</div>`).join('');
+    return;
+  }
   const grupos = new Map();
   items.forEach(i => { if (!grupos.has(i.emaus)) grupos.set(i.emaus, []); grupos.get(i.emaus).push(i); });
   lista.innerHTML = [...grupos].map(([emaus, ees]) => `
     <div class="ed-dr-grupo">
-      <div class="ed-dr-emaus">${edEsc(emaus)}<span>${edEsc(ees[0].provincia || '')}</span></div>
-      ${ees.map(e => `<div class="ed-dr-ee"><span>${edEsc(e.ee)}</span>${e.detalle ? `<small>${edEsc(e.detalle)}</small>` : ''}</div>`).join('')}
+      <div class="ed-dr-emaus">${drEsc(emaus)}<span>${drEsc(ees[0].provincia || '')}</span></div>
+      ${ees.map(fila).join('')}
     </div>`).join('');
 }
 
-async function edAbrirPanel(el) {
-  const dim = el.dataset.edDim, val = el.dataset.edVal;
-  edUltimoFoco = el;
+async function drAbrir(el) {
+  const d = el.dataset;
+  const sel = { tab: d.drTab, dim: d.drDim, val: d.drVal, sub: d.drSub || '',
+                label: d.drLabel || el.querySelector('.prog-lbl')?.textContent?.trim() || d.drVal,
+                titulo: d.drTitulo || (d.drTab === 'edilicias' ? (ED_DIM_TITULO[d.drDim] || d.drDim) : '') };
+  drUltimoFoco = el;
+  const mismo = e => e.dataset.drTab === sel.tab && e.dataset.drDim === sel.dim && e.dataset.drVal === sel.val && (e.dataset.drSub || '') === sel.sub;
   document.querySelectorAll('.ed-activo').forEach(e => e.classList.remove('ed-activo'));
-  document.querySelectorAll('.ed-click').forEach(e => { if (e.dataset.edDim === dim && e.dataset.edVal === val) e.classList.add('ed-activo'); });
-  edDrawerSel = { dim, val, titulo: ED_DIM_TITULO[dim] || dim };
-  document.getElementById('ed-dr-titulo').textContent = val;
-  document.getElementById('ed-dr-sub').textContent = edDrawerSel.titulo;
+  document.querySelectorAll('[data-dr-dim]').forEach(e => { if (mismo(e)) e.classList.add('ed-activo'); });
+  drSel = sel;
+  document.getElementById('ed-dr-titulo').textContent = sel.label;
+  document.getElementById('ed-dr-sub').textContent = sel.titulo;
   document.getElementById('ed-dr-buscar').value = '';
   document.getElementById('ed-dr-lista').innerHTML = '<div class="ed-dr-msg">Cargando…</div>';
   const dr = document.getElementById('ed-drawer');
@@ -2332,36 +2378,45 @@ async function edAbrirPanel(el) {
   document.getElementById('ed-dr-fondo').classList.add('abierto');
   document.getElementById('ed-dr-cerrar').focus();
   try {
-    const p = new URLSearchParams(edParams);
-    p.set('dimension', dim); p.set('valor', val);
-    const r = await api.get('/tablero/edilicias/espacios?' + p.toString());
-    if (!edDrawerSel || edDrawerSel.dim !== dim || edDrawerSel.val !== val) return;  // se abrió otra categoría mientras cargaba
-    edItems = r.items;
-    document.getElementById('ed-dr-sub').textContent = `${edDrawerSel.titulo} · ${r.total} ${r.total === 1 ? 'espacio' : 'espacios'}`;
-    edDibujarLista();
+    const p = new URLSearchParams(drParams[sel.tab] || '');
+    p.set('dimension', sel.dim); p.set('valor', sel.val);
+    if (sel.sub) p.set('sub', sel.sub);
+    let url = '/tablero/edilicias/espacios?';
+    if (sel.tab !== 'edilicias') { p.set('tab', sel.tab); url = '/tablero/espacios?'; }
+    const r = await api.get(url + p.toString());
+    if (drSel !== sel) return;  // se abrió otra categoría mientras cargaba
+    drItems = r.items;
+    document.getElementById('ed-dr-sub').textContent = `${sel.titulo ? sel.titulo + ' · ' : ''}${r.total} ${r.total === 1 ? 'espacio' : 'espacios'}`;
+    drDibujarLista();
   } catch (e) {
-    document.getElementById('ed-dr-lista').innerHTML = `<div class="ed-dr-msg text-danger">No se pudo cargar la lista: ${edEsc(e.message)}</div>`;
+    document.getElementById('ed-dr-lista').innerHTML = `<div class="ed-dr-msg text-danger">No se pudo cargar la lista: ${drEsc(e.message)}</div>`;
   }
 }
 
-function edIniciarPanel() {
-  const cont = document.getElementById('ed-contenido');
-  cont.addEventListener('click', ev => { const el = ev.target.closest('[data-ed-dim]'); if (el) edAbrirPanel(el); });
-  cont.addEventListener('keydown', ev => {
+(function drIniciar() {
+  // En fase de captura, para que un tramo clicable dentro de un encabezado desplegable no lo abra/cierre también.
+  document.addEventListener('click', ev => {
+    const el = ev.target.closest('[data-dr-dim]');
+    if (el) { ev.stopPropagation(); drAbrir(el); }
+  }, true);
+  document.addEventListener('keydown', ev => {
+    if (ev.key === 'Escape' && drSel) { drCerrar(); return; }
     if (ev.key !== 'Enter' && ev.key !== ' ') return;
-    const el = ev.target.closest('[data-ed-dim]'); if (el) { ev.preventDefault(); edAbrirPanel(el); }
-  });
-  document.getElementById('ed-dr-cerrar').addEventListener('click', edCerrarPanel);
-  document.getElementById('ed-dr-fondo').addEventListener('click', edCerrarPanel);
-  document.addEventListener('keydown', ev => { if (ev.key === 'Escape' && edDrawerSel) edCerrarPanel(); });
-  document.getElementById('ed-dr-buscar').addEventListener('input', edDibujarLista);
+    const el = ev.target.closest && ev.target.closest('[data-dr-dim]');
+    if (el) { ev.preventDefault(); ev.stopPropagation(); drAbrir(el); }
+  }, true);
+  document.getElementById('ed-dr-cerrar').addEventListener('click', drCerrar);
+  document.getElementById('ed-dr-fondo').addEventListener('click', drCerrar);
+  document.getElementById('ed-dr-buscar').addEventListener('input', drDibujarLista);
   document.getElementById('ed-dr-csv').addEventListener('click', () => {
-    if (!edDrawerSel) return;
-    const pa = new URLSearchParams(edParams);
-    descargarCSV(`tablero_edilicias_${edDrawerSel.dim}_${edDrawerSel.val.replace(/[^\wÀ-ÿ]+/g, '_')}_${pa.get('anio')}_S${pa.get('semestre')}.csv`,
-      edItems.map(i => ({ 'Emaús': i.emaus, 'Espacio educativo': i.ee, 'Provincia': i.provincia, 'Categoría': `${edDrawerSel.titulo}: ${edDrawerSel.val}`, 'Detalle': i.detalle })));
+    if (!drSel) return;
+    const pa = new URLSearchParams(drParams[drSel.tab] || '');
+    const limpio = t => String(t).replace(/[^\wÀ-ÿ]+/g, '_').replace(/^_|_$/g, '');
+    descargarCSV(`tablero_${drSel.tab}_${limpio(drSel.label)}_${pa.get('anio')}_S${pa.get('semestre')}.csv`,
+      drItems.map(i => ({ 'Emaús': i.emaus, 'Espacio educativo': i.ee, 'Provincia': i.provincia,
+        'Categoría': [drSel.label, drSel.titulo].filter(Boolean).join(' — '), 'Detalle': i.detalle })));
   });
-}
+})();
 
 // ── Tab Grupo Motor ──
 let gmIniciado = false;
@@ -2427,6 +2482,7 @@ async function cargarGrupoMotor() {
   appendMultiSelect(params, 'emaus_id', 'gm-emaus');
   appendMultiSelect(params, 'ee_id', 'gm-ee');
   try {
+    drParams.grupo_motor = params.toString();
     const d = await api.get('/tablero/grupo-motor?' + params.toString());
     if (!d.total_ee) { contenido.innerHTML = '<p class="text-muted text-center py-4">Sin datos para el período seleccionado.</p>'; return; }
 
@@ -2444,7 +2500,7 @@ async function cargarGrupoMotor() {
       const x2 = cx + r * Math.cos(startAngle + angle), y2 = cy + r * Math.sin(startAngle + angle);
       const large = angle > Math.PI ? 1 : 0;
       const color = GM_FREQ_COLORS[f.valor] || '#9ca3af';
-      paths += `<path d="M${cx},${cy} L${x1},${y1} A${r},${r} 0 ${large},1 ${x2},${y2} Z" fill="${color}" opacity="0.9">
+      paths += `<path class="ed-click"${drClic('grupo_motor', 'frecuencia', f.valor, { titulo: 'Frecuencia de reunión' })} d="M${cx},${cy} L${x1},${y1} A${r},${r} 0 ${large},1 ${x2},${y2} Z" fill="${color}" opacity="0.9">
         <title>${f.valor}: ${f.cantidad} (${pctLocal}%)</title></path>`;
       startAngle += angle;
     });
@@ -2457,7 +2513,7 @@ async function cargarGrupoMotor() {
     const freqLegend = freqSinDato.filter(f => f.cantidad > 0).map(f => {
       const color = GM_FREQ_COLORS[f.valor] || '#9ca3af';
       const pctLocal = (f.cantidad / totalFreq * 100).toFixed(1);
-      return `<div class="ae-legend-item">
+      return `<div class="ae-legend-item ed-click"${drClic('grupo_motor', 'frecuencia', f.valor, { titulo: 'Frecuencia de reunión' })}>
         <div class="ae-legend-dot" style="background:${color}"></div>
         <span>${f.valor} — ${pctLocal}%</span>
       </div>`;
@@ -2469,7 +2525,7 @@ async function cargarGrupoMotor() {
         <div><span style="font-size:22px;font-weight:700;color:#111827">${d.cantidad.promedio ?? '—'}</span> <span style="color:#6b7280;font-size:13px">promedio</span></div>
       </div>`;
     const rangoBars = d.cantidad.rangos.map(rg => `
-      <div class="ae-bar-row">
+      <div class="ae-bar-row ed-click"${drClic('grupo_motor', 'rango', rg.rango, { label: rg.rango === 'Sin dato' ? 'Sin dato' : rg.rango + ' integrantes', titulo: 'Cantidad de integrantes' })}>
         <div class="ae-bar-label" style="width:90px">${rg.rango}</div>
         <div class="ae-bar-track">
           <div class="ae-bar-fill" style="width:${Math.min(rg.pct,75)}%;background:#6366f1">
@@ -2480,7 +2536,7 @@ async function cargarGrupoMotor() {
 
     // Barras de roles
     const rolesBars = d.roles.map(r => `
-      <div class="ae-bar-row">
+      <div class="ae-bar-row ed-click"${drClic('grupo_motor', 'rol', r.rol, { titulo: 'Roles del grupo motor' })}>
         <div class="ae-bar-label" style="width:260px">${r.rol}</div>
         <div class="ae-bar-track">
           <div class="ae-bar-fill" style="width:${Math.min(r.pct,75)}%;background:#0ea5e9">
@@ -2490,7 +2546,8 @@ async function cargarGrupoMotor() {
       </div>`).join('');
 
     contenido.innerHTML = `
-      <p class="ae-info">${d.total_ee} EEs relevados</p>
+      <p class="ae-info" style="margin-bottom:4px">${d.total_ee} EEs relevados</p>
+      ${DR_PISTA}
       <div style="display:grid;grid-template-columns:1fr 1fr;gap:32px;margin-bottom:32px">
         <div>
           <div class="ae-bars-title">Frecuencia de reunión</div>
@@ -2540,7 +2597,7 @@ function itDonut(items, colorMap, totalLabel, totalValor, dim) {
     const large = angle > Math.PI ? 1 : 0;
     const key = f.valor || f.actividad || f.espacio || f.rol;
     const color = colorMap[key] || '#9ca3af';
-    paths += `<path${dim ? ' class="ed-click"' + edClic(dim, key) : ''} d="M${cx},${cy} L${x1},${y1} A${r},${r} 0 ${large},1 ${x2},${y2} Z" fill="${color}" opacity="0.9">
+    paths += `<path${dim ? ' class="ed-click"' + drOf(dim, key) : ''} d="M${cx},${cy} L${x1},${y1} A${r},${r} 0 ${large},1 ${x2},${y2} Z" fill="${color}" opacity="0.9">
       <title>${key}: ${f.cantidad} (${pctLocal}%)</title></path>`;
     startAngle += angle;
   });
@@ -2554,7 +2611,7 @@ function itDonut(items, colorMap, totalLabel, totalValor, dim) {
     const key = f.valor || f.actividad || f.espacio || f.rol;
     const color = colorMap[key] || '#9ca3af';
     const pctLocal = (f.cantidad / total * 100).toFixed(1);
-    return `<div class="ae-legend-item${dim ? ' ed-click' : ''}"${edClic(dim, key)}>
+    return `<div class="ae-legend-item${dim ? ' ed-click' : ''}"${drOf(dim, key)}>
       <div class="ae-legend-dot" style="background:${color}"></div>
       <span>${key} — ${pctLocal}%</span>
     </div>`;
@@ -2562,10 +2619,10 @@ function itDonut(items, colorMap, totalLabel, totalValor, dim) {
   return { svg, legend };
 }
 
-function itBarras(items, labelKey, color, labelWidth) {
+function itBarras(items, labelKey, color, labelWidth, dim) {
   if (!items || !items.length) return '<p class="text-muted" style="font-size:13px">Sin datos</p>';
   return items.map(item => `
-    <div class="ae-bar-row">
+    <div class="ae-bar-row${dim ? ' ed-click' : ''}"${drOf(dim, item[labelKey])}>
       <div class="ae-bar-label" style="width:${labelWidth || 240}px">${item[labelKey]}</div>
       <div class="ae-bar-track">
         <div class="ae-bar-fill" style="width:${Math.min(item.pct,75)}%;background:${color}">
@@ -2628,10 +2685,11 @@ async function cargarItinerancia() {
   appendMultiSelect(params, 'emaus_id', 'it-emaus');
   appendMultiSelect(params, 'ee_id', 'it-ee');
   try {
+    drParams.itinerancia = params.toString();
     const d = await api.get('/tablero/itinerancia?' + params.toString());
     if (!d.total_ee) { contenido.innerHTML = '<p class="text-muted text-center py-4">Sin datos para el período seleccionado.</p>'; return; }
 
-    const realizaDonut = itDonut(d.realiza, IT_REALIZA_COLORS, 'EEs relevados', d.total_ee);
+    const realizaDonut = itDonut(d.realiza, IT_REALIZA_COLORS, 'EEs relevados', d.total_ee, { tab: 'itinerancia', dim: 'realiza', titulo: '¿Realiza itinerancia?' });
 
     if (!d.total_realiza) {
       contenido.innerHTML = `
@@ -2645,10 +2703,11 @@ async function cargarItinerancia() {
       return;
     }
 
-    const freqDonut = itDonut(d.frecuencia, IT_FREQ_COLORS, 'realizan itinerancia', d.total_realiza);
+    const freqDonut = itDonut(d.frecuencia, IT_FREQ_COLORS, 'realizan itinerancia', d.total_realiza, { tab: 'itinerancia', dim: 'frecuencia', titulo: 'Frecuencia de itinerancia' });
 
     contenido.innerHTML = `
-      <p class="ae-info">${d.total_ee} EEs relevados · ${d.total_realiza} realizan itinerancia</p>
+      <p class="ae-info" style="margin-bottom:4px">${d.total_ee} EEs relevados · ${d.total_realiza} realizan itinerancia</p>
+      ${DR_PISTA}
 
       <div style="display:grid;grid-template-columns:1fr 1fr;gap:32px;margin-bottom:32px">
         <div>
@@ -2666,16 +2725,16 @@ async function cargarItinerancia() {
       <div style="display:grid;grid-template-columns:1fr 1fr;gap:32px;margin-bottom:32px">
         <div>
           <div class="ae-bars-title">Actividades realizadas <span style="font-weight:400;color:#6b7280;font-size:13px">(sobre ${d.total_realiza} EEs)</span></div>
-          ${itBarras(d.actividades, 'actividad', '#10b981', 200)}
+          ${itBarras(d.actividades, 'actividad', '#10b981', 200, { tab: 'itinerancia', dim: 'actividad', titulo: 'Actividades realizadas' })}
         </div>
         <div>
           <div class="ae-bars-title">Espacios donde se realiza <span style="font-weight:400;color:#6b7280;font-size:13px">(sobre ${d.total_realiza} EEs)</span></div>
-          ${itBarras(d.espacios, 'espacio', '#f59e0b', 200)}
+          ${itBarras(d.espacios, 'espacio', '#f59e0b', 200, { tab: 'itinerancia', dim: 'espacio', titulo: 'Espacios donde se realiza' })}
         </div>
       </div>
 
       <div class="ae-bars-title">Roles <span style="font-weight:400;color:#6b7280;font-size:13px">(% sobre ${d.total_realiza} EEs que realizan itinerancia)</span></div>
-      ${itBarras(d.roles, 'rol', '#0ea5e9', 260)}
+      ${itBarras(d.roles, 'rol', '#0ea5e9', 260, { tab: 'itinerancia', dim: 'rol', titulo: 'Roles en itinerancia' })}
     `;
   } catch(e) {
     contenido.innerHTML = `<p class="text-danger">Error: ${e.message}</p>`;
@@ -2738,15 +2797,17 @@ async function cargarBtu() {
   appendMultiSelect(params, 'emaus_id', 'btu-emaus');
   appendMultiSelect(params, 'ee_id', 'btu-ee');
   try {
+    drParams.btu = params.toString();
     const d = await api.get('/tablero/btu?' + params.toString());
     if (!d.total_ee) { contenido.innerHTML = '<p class="text-muted text-center py-4">Sin datos para el período seleccionado.</p>'; return; }
 
     const motivosHtml = d.motivos.length
-      ? itBarras(d.motivos, 'motivo', '#ef4444', 260)
+      ? itBarras(d.motivos, 'motivo', '#ef4444', 260, { tab: 'btu', dim: 'motivo', titulo: 'Motivo de interrupción' })
       : '<p class="text-muted" style="font-size:13px">Sin datos de motivos de interrupción</p>';
 
     contenido.innerHTML = `
-      <p class="ae-info">${d.total_ee} EEs relevados</p>
+      <p class="ae-info" style="margin-bottom:4px">${d.total_ee} EEs relevados</p>
+      ${DR_PISTA}
       <div class="kpi-grid kpi-grid-center" style="margin-bottom:32px">
         <div class="kpi-card kpi-blue">
           <div class="kpi-label">Diócesis con BTU</div>
@@ -3040,13 +3101,14 @@ async function cargarBecasFamiliares() {
   appendMultiSelect(params, 'emaus_id', 'bf-emaus');
   appendMultiSelect(params, 'ee_id', 'bf-ee');
   try {
+    drParams.becas_familiares = params.toString();
     const d = await api.get('/tablero/becas-familiares?' + params.toString());
     if (!d.total_ee) { contenido.innerHTML = '<p class="text-muted text-center py-4">Sin datos para el período seleccionado.</p>'; return; }
 
     const nivelesBars = d.niveles.map(n => {
       const color = BF_NIVEL_COLORS[n.nivel] || '#6b7280';
       return `
-      <div class="ae-bar-row">
+      <div class="ae-bar-row ed-click"${drClic('becas_familiares', 'nivel', n.nivel, { titulo: 'Miembros de familias con BF por nivel educativo' })}>
         <div class="ae-bar-label" style="width:180px;color:${color};font-weight:600">${n.nivel}</div>
         <div class="ae-bar-track">
           <div class="ae-bar-fill" style="width:${Math.min(n.pct,75)}%;background:${color}">
@@ -3057,7 +3119,8 @@ async function cargarBecasFamiliares() {
     }).join('');
 
     contenido.innerHTML = `
-      <p class="ae-info">${d.total_ee} EEs relevados</p>
+      <p class="ae-info" style="margin-bottom:4px">${d.total_ee} EEs relevados</p>
+      ${DR_PISTA}
 
       <div class="kpi-grid kpi-grid-center" style="margin-bottom:32px">
         <div class="kpi-card kpi-red">
@@ -3684,6 +3747,7 @@ async function cargarAyjPreocupaciones() {
   appendMultiSelect(params, 'emaus_id', 'ayj-emaus');
   appendMultiSelect(params, 'ee_id', 'ayj-ee');
   try {
+    drParams.ayj = params.toString();
     const d = await api.get('/tablero/ayj-preocupaciones?' + params.toString());
     if (!d.total_con_ranking) {
       const esS2_2026 = params.get('anio') === '2026' && params.get('semestre') === '2';
@@ -3697,10 +3761,10 @@ async function cargarAyjPreocupaciones() {
       const color = AYJ_COLORS[i] || '#94a3b8';
       const width = Math.round((9 - s.promedio) / 8 * 100 * 10) / 10;
       const destacado = s.pct_top1 > 0
-        ? `<div style="font-size:12px;color:${color};font-weight:600;margin-top:3px">⚠ ${s.pct_top1}% de los ATL la ubicó como la situación más preocupante (puesto #1)</div>`
+        ? `<div class="ed-click"${drClic('ayj', 'situacion_top1', s.situacion, { label: s.situacion, titulo: 'La ubicaron como la más preocupante (puesto #1)' })} style="font-size:12px;color:${color};font-weight:600;margin-top:3px;text-decoration:underline dotted">⚠ ${s.pct_top1}% de los ATL la ubicó como la situación más preocupante (puesto #1)</div>`
         : '';
       return `
-        <div style="display:flex;align-items:flex-start;gap:16px;margin-bottom:20px">
+        <div class="ayj-fila ed-click"${drClic('ayj', 'situacion', s.situacion, { titulo: 'Ranking por puesto asignado' })} style="display:flex;align-items:flex-start;gap:16px;margin-bottom:20px">
           <div style="background:${color};color:white;font-weight:700;font-size:19px;
                       width:42px;height:42px;border-radius:8px;flex-shrink:0;
                       display:flex;align-items:center;justify-content:center">${i + 1}</div>
@@ -3718,7 +3782,8 @@ async function cargarAyjPreocupaciones() {
     }).join('');
 
     contenido.innerHTML = `
-      <p class="ae-info">${d.total_con_ranking} EEs con ranking cargado de ${d.total_ee} relevados</p>
+      <p class="ae-info" style="margin-bottom:4px">${d.total_con_ranking} EEs con ranking cargado de ${d.total_ee} relevados</p>
+      ${DR_PISTA}
       <p class="text-muted" style="font-size:13px;margin-bottom:24px">Ordenado de la situación considerada más preocupante (arriba) a la menos preocupante (abajo), según el promedio de ranking asignado por los ATL.</p>
       <div style="max-width:760px;margin:0 auto">${rows}</div>
     `;
@@ -3817,6 +3882,7 @@ async function cargarApoyoEscolar() {
   appendMultiSelect(params, 'emaus_id', 'ae-emaus');
   appendMultiSelect(params, 'ee_id', 'ae-ee');
   try {
+    drParams.apoyo_escolar = params.toString();
     aeDatos = await api.get('/tablero/apoyo-escolar?' + params.toString());
     renderApoyoEscolar();
   } catch(e) {
@@ -3845,7 +3911,7 @@ function renderNivelPanel(d, nivel) {
     const large = angle > Math.PI ? 1 : 0;
     const color = AE_FREQ_COLORS[f.valor] || '#9ca3af';
     const pct = (f.cantidad / total * 100).toFixed(1);
-    paths += `<path d="M${cx},${cy} L${x1},${y1} A${r},${r} 0 ${large},1 ${x2},${y2} Z"
+    paths += `<path class="ed-click"${drClic('apoyo_escolar', 'frecuencia_' + nivel, f.valor, { titulo: 'Frecuencia · apoyo escolar ' + nivel })} d="M${cx},${cy} L${x1},${y1} A${r},${r} 0 ${large},1 ${x2},${y2} Z"
       fill="${color}" opacity="0.9">
       <title>${f.valor}: ${f.cantidad} (${pct}%)</title>
     </path>`;
@@ -3862,7 +3928,7 @@ function renderNivelPanel(d, nivel) {
   const legend = frecSinDato.filter(f => f.cantidad > 0).map(f => {
     const color = AE_FREQ_COLORS[f.valor] || '#9ca3af';
     const pct = (f.cantidad / total * 100).toFixed(1);
-    return `<div class="ae-legend-item">
+    return `<div class="ae-legend-item ed-click"${drClic('apoyo_escolar', 'frecuencia_' + nivel, f.valor, { titulo: 'Frecuencia · apoyo escolar ' + nivel })}>
       <div class="ae-legend-dot" style="background:${color}"></div>
       <span>${f.valor} — ${pct}%</span>
     </div>`;
@@ -3870,7 +3936,7 @@ function renderNivelPanel(d, nivel) {
 
   // Barras de contenidos (ordenadas por %, desc)
   const bars = d.contenidos.map(c => `
-    <div class="ae-bar-row">
+    <div class="ae-bar-row ed-click"${drClic('apoyo_escolar', 'contenido_' + nivel, c.contenido, { titulo: 'Asignatura abordada · apoyo escolar ' + nivel })}>
       <div class="ae-bar-label">${c.contenido}</div>
       <div class="ae-bar-track">
         <div class="ae-bar-fill" style="width:${Math.min(c.pct,75)}%;background:#3b82f6">
@@ -3892,7 +3958,8 @@ function renderNivelPanel(d, nivel) {
 function renderApoyoEscolar() {
   const contenido = document.getElementById('ae-contenido');
   contenido.innerHTML = `
-    <p class="ae-info text-center">${aeDatos.total_ee} EEs relevados</p>
+    <p class="ae-info text-center" style="margin-bottom:4px">${aeDatos.total_ee} EEs relevados</p>
+    <div class="text-center">${DR_PISTA}</div>
     <div style="display:grid;grid-template-columns:1fr 1fr;gap:32px">
       <div>${renderNivelPanel(aeDatos.primaria, 'primaria')}</div>
       <div>${renderNivelPanel(aeDatos.secundaria, 'secundaria')}</div>
