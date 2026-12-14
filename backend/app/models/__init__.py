@@ -36,3 +36,4 @@ from app.models.taller import Taller
 from app.models.establecimiento import EstablecimientoEstado, EstablecimientoArticulado
 from app.models.padron_importacion import PadronImportacion
 from app.models.control import ControlRelevamiento, ControlValidacionDetalle, ControlAprobacion
+from app.models.btu import BtuPersona, BtuBeca, BtuPago, BtuCupo, BtuHistorial

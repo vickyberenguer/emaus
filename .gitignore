@@ -36,3 +36,7 @@ emaus_setup.tar.gz
 
 # Datos de carga manual (no van al repo público)
 archivosdatos/
+
+# Reporte generado por scripts/importar_btu_planillas.py
+backend/reporte_importacion_btu.txt
+reporte_dryrun_btu_prod.txt

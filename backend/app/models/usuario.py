@@ -10,6 +10,7 @@ class RolEnum(str, enum.Enum):
     responsable = "responsable"
     admin = "admin"
     tablero = "tablero"
+    btu = "btu"  # administrativo: solo módulo BTU
 
 
 class Usuario(Base):

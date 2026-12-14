@@ -1,0 +1,262 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Emaús — BTU</title>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/css/main.css">
+  <link rel="icon" type="image/x-icon" href="/favicon.ico">
+  <style>
+    .btu-tabs .nav-link { color: var(--sec-text-muted); }
+    .btu-tabs .nav-link.active { color: var(--sec-blue); font-weight: 600; }
+    .metric { background: #fff; border: 1px solid var(--sec-border); border-radius: var(--sec-radius); padding: .6rem .9rem; }
+    .metric .lbl { font-size: .75rem; color: var(--sec-text-muted); }
+    .metric .val { font-size: 1.35rem; font-weight: 600; }
+    .tabla-btu th { font-weight: 500; color: var(--sec-text-muted); font-size: .78rem; white-space: nowrap; }
+    .tabla-btu td { font-size: .82rem; vertical-align: middle; }
+    .tabla-btu tbody tr.clic { cursor: pointer; }
+    .mes { display: inline-block; width: 1.15rem; text-align: center; font-size: .78rem; }
+    .mes-h { display: inline-block; width: 1.15rem; text-align: center; }
+    .mes-ok { color: #1E7B3A; } .mes-no { color: #C62828; } .mes-na, .mes-pend { color: #B0B8C2; }
+    .bd-estado { font-weight: 500; font-size: .72rem; }
+    .est-activa { background: #E3F2E8; color: #1E6B35; }
+    .est-baja { background: #FBE7E7; color: #A12626; }
+    .est-egresada { background: #ECEFF3; color: #4A5562; }
+    .ic-warn { color: #B26A00; }
+    .card-sec { background: #fff; border: 1px solid var(--sec-border); border-radius: var(--sec-radius); }
+    .sticky-head thead th { position: sticky; top: 0; background: #fff; z-index: 1; }
+    .ficha dt { font-weight: 500; color: var(--sec-text-muted); font-size: .75rem; }
+    .ficha dd { font-size: .85rem; margin-bottom: .45rem; }
+  </style>
+</head>
+<body>
+
+<nav class="navbar navbar-dark navbar-sec px-3 d-flex justify-content-between align-items-center">
+  <span class="navbar-brand d-flex align-items-center gap-0 p-0">
+    <span class="navbar-logo-bg">
+      <img src="/img/logo-emaus.png" alt="Emaús" style="height:28px">
+    </span>
+    <span class="d-flex align-items-center gap-2 ms-2">
+      <span class="navbar-module-switcher">
+        <a href="/pages/btu.html"      class="module-btn active" id="link-btu"><i class="bi bi-mortarboard"></i> BTU</a>
+        <a href="/pages/control.html"  class="module-btn" id="link-control"><i class="bi bi-bar-chart-line"></i> Control</a>
+        <a href="/pages/tablero.html"  class="module-btn" id="link-tablero"><i class="bi bi-graph-up"></i> Tablero</a>
+        <a href="/pages/admin.html"    class="module-btn" id="link-admin"><i class="bi bi-gear"></i> Admin</a>
+      </span>
+    </span>
+  </span>
+  <div id="navbar-info"></div>
+</nav>
+
+<div class="container-fluid mt-3 mb-5">
+
+  <div class="d-flex align-items-center gap-2 flex-wrap mb-2">
+    <h5 class="mb-0 me-2">Becas Terciario Universitarias</h5>
+    <select id="sel-anio" class="form-select form-select-sm w-auto" aria-label="Año"></select>
+    <select id="sel-emaus" class="form-select form-select-sm w-auto" aria-label="Emaús"></select>
+    <span id="msg-global" class="small ms-2"></span>
+  </div>
+
+  <ul class="nav nav-underline btu-tabs mb-3" role="tablist">
+    <li class="nav-item"><a class="nav-link active" data-tab="resumen" href="#">Resumen</a></li>
+    <li class="nav-item"><a class="nav-link" data-tab="becados" href="#">Becados</a></li>
+    <li class="nav-item"><a class="nav-link" data-tab="rendiciones" href="#">Rendiciones</a></li>
+    <li class="nav-item"><a class="nav-link" data-tab="cierre" href="#">Cierre de año</a></li>
+  </ul>
+
+  <!-- RESUMEN -->
+  <section id="tab-resumen">
+    <div class="row g-2 mb-3" id="res-metricas"></div>
+    <div class="card-sec p-2">
+      <div class="d-flex gap-2 mb-2 px-1 align-items-center">
+        <input id="res-filtro" class="form-control form-control-sm" style="max-width:220px" placeholder="Filtrar Emaús">
+        <select id="res-region" class="form-select form-select-sm w-auto"><option value="">Todas las regiones</option></select>
+        <span class="small text-muted ms-auto">Clic en un Emaús para ver sus becados</span>
+      </div>
+      <div class="table-responsive">
+        <table class="table table-sm table-hover tabla-btu mb-0">
+          <thead><tr>
+            <th>Emaús</th><th>Región</th><th class="text-end">Cupo</th><th class="text-end">Activas</th>
+            <th class="text-end">Diferencia</th><th class="text-end">Bajas / egresos</th>
+            <th class="text-end">Certificados faltantes</th><th class="text-end">Datos a completar</th><th>Rendido hasta</th>
+          </tr></thead>
+          <tbody id="res-tbody"></tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <!-- BECADOS -->
+  <section id="tab-becados" class="d-none">
+    <div class="d-flex align-items-center gap-2 flex-wrap mb-2">
+      <span id="bec-info" class="small text-muted"></span>
+      <button class="btn btn-link btn-sm p-0" id="btn-cupo"><i class="bi bi-pencil"></i> Cupo y monto</button>
+      <div class="ms-auto d-flex gap-2">
+        <input id="bec-filtro" class="form-control form-control-sm" style="width:200px" placeholder="Buscar nombre o DNI">
+        <select id="bec-estado" class="form-select form-select-sm w-auto">
+          <option value="">Todas</option><option value="activa">Activas</option>
+          <option value="baja">Bajas y egresos</option><option value="incompletas">Con datos a completar</option>
+          <option value="sin-cert">Sin certificado</option>
+        </select>
+        <button class="btn btn-primary btn-sm" id="btn-alta"><i class="bi bi-person-plus"></i> Alta de becado</button>
+      </div>
+    </div>
+    <div class="card-sec p-2">
+      <div class="table-responsive">
+        <table class="table table-sm table-hover tabla-btu mb-0">
+          <thead><tr>
+            <th>Nº</th><th>Apellido y nombres</th><th>DNI</th><th>Carrera</th><th>Año</th>
+            <th>Estado</th><th>Cert.</th><th id="bec-meses-h">Pagos</th>
+          </tr></thead>
+          <tbody id="bec-tbody"></tbody>
+        </table>
+      </div>
+      <div class="small text-muted px-1 pt-2">
+        <span class="mes mes-ok"><i class="bi bi-check-lg"></i></span> pagado según rendición
+        · <span class="mes mes-no"><i class="bi bi-x-lg"></i></span> no cobró
+        · <span class="mes mes-pend">·</span> sin rendir
+        · <span class="mes mes-na">–</span> fuera del período de la beca
+        · <i class="bi bi-exclamation-triangle ic-warn"></i> datos a completar o revisar
+      </div>
+    </div>
+  </section>
+
+  <!-- RENDICIONES -->
+  <section id="tab-rendiciones" class="d-none">
+    <div class="d-flex align-items-center gap-2 flex-wrap mb-2">
+      <label class="small text-muted" for="ren-mes">Rendición de</label>
+      <select id="ren-mes" class="form-select form-select-sm w-auto"></select>
+      <span class="small text-muted">Marcá quiénes firmaron la beca entregada según la planilla de la diócesis.</span>
+    </div>
+    <div class="card-sec p-2">
+      <table class="table table-sm tabla-btu mb-0">
+        <thead><tr>
+          <th style="width:70px"><input type="checkbox" class="form-check-input" id="ren-todos" aria-label="Marcar todos"> Pagó</th>
+          <th>Becado</th><th style="width:140px">Monto</th><th>Observación</th>
+        </tr></thead>
+        <tbody id="ren-tbody"></tbody>
+      </table>
+      <div class="d-flex align-items-center gap-2 pt-2 px-1">
+        <span id="ren-total" class="small text-muted"></span>
+        <button class="btn btn-primary btn-sm ms-auto" id="btn-ren-guardar"><i class="bi bi-check2"></i> Guardar rendición</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- CIERRE -->
+  <section id="tab-cierre" class="d-none">
+    <div id="cie-cont"></div>
+  </section>
+</div>
+
+<!-- Modal alta / edición -->
+<div class="modal fade" id="modal-beca" tabindex="-1">
+  <div class="modal-dialog modal-lg modal-dialog-scrollable">
+    <form class="modal-content" id="form-beca" novalidate>
+      <div class="modal-header"><h6 class="modal-title" id="mb-titulo">Alta de becado</h6>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Cerrar"></button></div>
+      <div class="modal-body">
+        <div id="mb-aviso" class="alert alert-info py-2 small d-none"></div>
+        <div class="row g-2">
+          <div class="col-md-3"><label class="form-label small">DNI</label>
+            <div class="input-group input-group-sm"><input class="form-control" name="dni" inputmode="numeric">
+              <button class="btn btn-outline-secondary" type="button" id="mb-buscar" title="Buscar si ya fue becado"><i class="bi bi-search"></i></button></div></div>
+          <div class="col-md-5"><label class="form-label small">Apellido y nombres *</label><input class="form-control form-control-sm" name="apellido_nombres" required></div>
+          <div class="col-md-2"><label class="form-label small">Sexo</label>
+            <select class="form-select form-select-sm" name="sexo"><option value=""></option><option value="F">Femenino</option><option value="M">Masculino</option></select></div>
+          <div class="col-md-2"><label class="form-label small">Fecha de nac.</label><input type="date" class="form-control form-control-sm" name="fecha_nacimiento"></div>
+
+          <div class="col-md-6"><label class="form-label small">Institución</label><input class="form-control form-control-sm" name="institucion" list="dl-inst"></div>
+          <div class="col-md-3"><label class="form-label small">Nivel</label>
+            <select class="form-select form-select-sm" name="nivel"><option value=""></option><option>Terciario</option><option>Universitario</option></select></div>
+          <div class="col-md-3"><label class="form-label small">Ámbito</label>
+            <select class="form-select form-select-sm" name="ambito"><option value=""></option><option value="Publico">Público</option><option value="Privado">Privado</option></select></div>
+
+          <div class="col-md-6"><label class="form-label small">Carrera</label><input class="form-control form-control-sm" name="carrera" list="dl-carr"></div>
+          <div class="col-md-2"><label class="form-label small">Duración (años)</label><input type="number" min="1" max="8" class="form-control form-control-sm" name="duracion_carrera"></div>
+          <div class="col-md-2"><label class="form-label small">Año que cursa</label><input type="number" min="1" max="8" class="form-control form-control-sm" name="anio_cursada"></div>
+          <div class="col-md-2"><label class="form-label small">PROGRESAR</label>
+            <select class="form-select form-select-sm" name="percibe_progresar"><option value=""></option><option value="true">Sí</option><option value="false">No</option></select></div>
+
+          <div class="col-md-3"><label class="form-label small">Comenzó la carrera</label><input type="number" min="1990" max="2100" class="form-control form-control-sm" name="anio_inicio_carrera"></div>
+          <div class="col-md-3"><label class="form-label small">Comenzó a cobrar (año)</label><input type="number" min="1990" max="2100" class="form-control form-control-sm" name="anio_inicio_beca"></div>
+          <div class="col-md-3"><label class="form-label small">Cobra desde (mes)</label><select class="form-select form-select-sm" name="mes_inicio" id="mb-mes-inicio"></select></div>
+          <div class="col-md-3"><label class="form-label small">¿Sigue el año próximo?</label>
+            <select class="form-select form-select-sm" name="continua_anio_siguiente"><option value="">Sin definir</option><option value="true">Sí</option><option value="false">No</option></select></div>
+
+          <div class="col-md-6"><label class="form-label small">Espacio Educativo</label><select class="form-select form-select-sm" name="espacio_educativo" id="mb-ee"></select></div>
+          <div class="col-md-6"><label class="form-label small">Componente del Plan Emaús</label><select class="form-select form-select-sm" name="componente_plan" id="mb-comp"></select></div>
+
+          <div class="col-md-8"><label class="form-label small">Certificado (link de Drive)</label><input class="form-control form-control-sm" name="certificado_url" placeholder="https://drive.google.com/file/d/…"></div>
+          <div class="col-md-4"><label class="form-label small">Estado del certificado</label>
+            <select class="form-select form-select-sm" name="certificado_estado"><option value="pendiente">Pendiente</option><option value="presentado">Presentado</option><option value="aprobado">Aprobado</option><option value="rechazado">Rechazado</option></select></div>
+          <div class="col-12"><label class="form-label small">Observaciones</label><textarea class="form-control form-control-sm" rows="2" name="observaciones"></textarea></div>
+          <div class="col-12" id="mb-revisar-wrap"><div class="form-check"><input class="form-check-input" type="checkbox" name="revisar" id="mb-revisar">
+            <label class="form-check-label small" for="mb-revisar">Datos a revisar (se marca sola al abrir el año: PROGRESAR, año que cursa y EE)</label></div></div>
+        </div>
+        <div id="mb-error" class="text-danger small mt-2"></div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-outline-secondary btn-sm" data-bs-dismiss="modal">Cancelar</button>
+        <button type="submit" class="btn btn-primary btn-sm" id="mb-guardar">Guardar</button>
+      </div>
+    </form>
+  </div>
+</div>
+<datalist id="dl-inst"></datalist><datalist id="dl-carr"></datalist>
+
+<!-- Modal baja -->
+<div class="modal fade" id="modal-baja" tabindex="-1">
+  <div class="modal-dialog"><form class="modal-content" id="form-baja" novalidate>
+    <div class="modal-header"><h6 class="modal-title">Dar de baja — <span id="bj-nombre"></span></h6>
+      <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Cerrar"></button></div>
+    <div class="modal-body">
+      <label class="form-label small">Motivo</label><select class="form-select form-select-sm mb-2" id="bj-motivo"></select>
+      <label class="form-label small">Último mes que cobró</label><select class="form-select form-select-sm mb-2" id="bj-mes"></select>
+      <label class="form-label small">Observaciones</label><textarea class="form-control form-control-sm mb-2" rows="2" id="bj-obs"></textarea>
+      <div class="form-check"><input class="form-check-input" type="checkbox" id="bj-reemplazo" checked>
+        <label class="form-check-label small" for="bj-reemplazo" id="bj-reemplazo-lbl">Cargar un reemplazo para no perder el cupo</label></div>
+      <div id="bj-error" class="text-danger small mt-2"></div>
+    </div>
+    <div class="modal-footer">
+      <button type="button" class="btn btn-outline-secondary btn-sm" data-bs-dismiss="modal">Cancelar</button>
+      <button type="submit" class="btn btn-danger btn-sm">Confirmar baja</button>
+    </div>
+  </form></div>
+</div>
+
+<!-- Modal cupo -->
+<div class="modal fade" id="modal-cupo" tabindex="-1">
+  <div class="modal-dialog modal-sm"><form class="modal-content" id="form-cupo" novalidate>
+    <div class="modal-header"><h6 class="modal-title">Cupo y monto <span id="cu-titulo"></span></h6>
+      <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Cerrar"></button></div>
+    <div class="modal-body">
+      <label class="form-label small">Cupo de becas</label><input type="number" min="0" class="form-control form-control-sm mb-2" id="cu-cupo" required>
+      <label class="form-label small">Monto mensual por becado ($)</label><input type="number" min="0" step="1000" class="form-control form-control-sm" id="cu-monto">
+      <div id="cu-error" class="text-danger small mt-2"></div>
+    </div>
+    <div class="modal-footer"><button type="submit" class="btn btn-primary btn-sm">Guardar</button></div>
+  </form></div>
+</div>
+
+<!-- Ficha del becado -->
+<div class="offcanvas offcanvas-end" tabindex="-1" id="ficha" style="width:520px">
+  <div class="offcanvas-header border-bottom">
+    <div><h6 class="mb-0" id="fi-nombre"></h6><div class="small text-muted" id="fi-sub"></div></div>
+    <button type="button" class="btn-close" data-bs-dismiss="offcanvas" aria-label="Cerrar"></button>
+  </div>
+  <div class="offcanvas-body ficha" id="fi-body"></div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+<script src="/js/env.js"></script>
+<script src="/js/api.js"></script>
+<script src="/js/session.js"></script>
+<script src="/js/btu.js"></script>
+</body>
+</html>

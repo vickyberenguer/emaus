@@ -30,5 +30,16 @@ const session = {
     if (linkAdmin && this.rol() !== 'admin') {
       linkAdmin.style.display = 'none';
     }
+    // BTU: solo admin y rol btu. El rol btu solo ve BTU.
+    const linkBtu = document.getElementById('link-btu');
+    if (linkBtu && !['admin', 'btu'].includes(this.rol())) {
+      linkBtu.style.display = 'none';
+    }
+    if (this.rol() === 'btu') {
+      ['link-control', 'link-tablero', 'link-admin'].forEach(id => {
+        const el = document.getElementById(id);
+        if (el) el.style.display = 'none';
+      });
+    }
   },
 };

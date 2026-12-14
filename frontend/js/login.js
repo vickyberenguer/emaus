@@ -25,6 +25,7 @@ document.getElementById('login-form').addEventListener('submit', async (e) => {
       responsable:  '/pages/control.html',
       admin:        '/pages/control.html',
       tablero:      '/pages/tablero.html',
+      btu:          '/pages/btu.html',
     }[data.rol] || '/index.html';
 
     window.location.href = destino;
