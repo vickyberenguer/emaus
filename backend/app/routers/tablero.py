@@ -3174,8 +3174,12 @@ def participantes(
             "primaria":    s("apoyo_primario_ninos"),
             "secundaria":  s("apoyo_secundario_adolescentes"),
         },
+        # El número grande de Alfabetización y DALE es la suma de todo lo que muestra
+        # la tarjeta (participantes por franja + alfabetizadores/educadores), no la
+        # celda "total" que carga el referente aparte (esa puede no coincidir;
+        # Control avisa con una advertencia).
         "alfabetizacion": {
-            "total":          s("alfa_total"),
+            "total":          s("alfa_6_9") + s("alfa_10_14") + s("alfa_15_24") + s("alfa_25_mas") + s("alfa_alfabetizadores"),
             "6_9":            s("alfa_6_9"),
             "10_14":          s("alfa_10_14"),
             "15_24":          s("alfa_15_24"),
@@ -3183,7 +3187,7 @@ def participantes(
             "alfabetizadores":s("alfa_alfabetizadores"),
         },
         "dale": {
-            "total":          s("dale_total"),
+            "total":          s("dale_6_9") + s("dale_10_14") + s("dale_15_24") + s("dale_25_mas") + s("dale_educadores"),
             "6_9":            s("dale_6_9"),
             "10_14":          s("dale_10_14"),
             "15_24":          s("dale_15_24"),

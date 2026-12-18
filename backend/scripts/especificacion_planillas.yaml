@@ -2149,6 +2149,30 @@ validations:
         equals_field: BF_Nro_ApEscolar
     message: "La suma de miembros de familias con BF por nivel (Inicial + Primaria + Secundaria, C58 a C60) no coincide con los que participan del Apoyo Escolar (C57) — revisar"
 
+  - id: alfabetizacion_total_coincide_franjas
+    sheet: ee
+    description: "La cantidad total de Alfabetización (C93) debe coincidir con la suma de las franjas de edad (C94-C97)"
+    severity: warning
+    when:
+      field: Alfabetizacion_Nro
+      not_empty: true
+    require_all:
+      - sum_of: [Alfabetizacion_6_9, Alfabetizacion_10_14, Alfabetizacion_15_24, Alfabetizacion_25mas]
+        equals_field: Alfabetizacion_Nro
+    message: "La cantidad total de Alfabetización (C93) no coincide con la suma de las franjas de edad (C94 a C97) — revisar"
+
+  - id: dale_total_coincide_franjas
+    sheet: ee
+    description: "La cantidad total de DALE (C102) debe coincidir con la suma de las franjas de edad (C103-C106)"
+    severity: warning
+    when:
+      field: DALE_Nro
+      not_empty: true
+    require_all:
+      - sum_of: [DALE_6_9, DALE_10_14, DALE_15_24, DALE_25mas]
+        equals_field: DALE_Nro
+    message: "La cantidad total de DALE (C102) no coincide con la suma de las franjas de edad (C103 a C106) — revisar"
+
 
 # =============================================================
 # FLUJO DE VALIDACIÓN Y APROBACIÓN
