@@ -9,6 +9,11 @@ const CAMPO_TXT = {
   nivel: 'nivel', ambito: 'ámbito', carrera: 'carrera', anio_cursada: 'año que cursa',
 };
 
+const PEND_TXT = {
+  continua: 'definir si continúa', motivo: 'motivo por el que no continúa',
+  vinculo: 'vínculo con EE o componente', diciembre: 'pago de diciembre',
+};
+
 const st = {
   cat: null, anio: null, emausId: null, tab: 'resumen',
   resumen: null, becas: null, becaEdit: null, reemplazaA: null,
@@ -38,7 +43,9 @@ function opciones(sel, items, valor, vacio) {
 async function init() {
   st.cat = await api.get('/btu/catalogos');
   const guard = JSON.parse(sessionStorage.getItem('btu_sel') || '{}');
-  const anioHoy = new Date().getFullYear();
+  // En enero se sigue trabajando sobre el cierre del año anterior
+  const hoy = new Date();
+  const anioHoy = hoy.getMonth() === 0 ? hoy.getFullYear() - 1 : hoy.getFullYear();
   st.anio = guard.anio || (st.cat.anios.includes(anioHoy) ? anioHoy : st.cat.anios[st.cat.anios.length - 1]);
   st.emausId = guard.emausId || (st.cat.emaus[0] && st.cat.emaus[0].id);
 
@@ -48,7 +55,7 @@ async function init() {
   opciones($('res-region'), regiones.map((r) => [r, r]), '', 'Todas las regiones');
   opciones($('mb-mes-inicio'), Object.entries(st.cat.meses), 2);
   opciones($('bj-motivo'), st.cat.motivos_baja.map((m) => [m, m]), '', 'Elegí un motivo');
-  opciones($('mb-comp'), st.cat.componentes_plan.map((c) => [c, c]), '', '');
+  opciones($('mb-comp'), st.cat.componentes_plan.map((c) => [c, c]), '', 'Sin completar');
   $('dl-inst').innerHTML = st.cat.instituciones.map((i) => `<option value="${esc(i)}">`).join('');
   $('dl-carr').innerHTML = st.cat.carreras.map((c) => `<option value="${esc(c)}">`).join('');
   $('bec-meses-h').innerHTML = 'Pagos<br>' + Object.values(MES_CORTO).map((m) => `<span class="mes-h">${m}</span>`).join('');
@@ -58,6 +65,8 @@ async function init() {
   document.querySelectorAll('[data-tab]').forEach((a) => a.onclick = (e) => { e.preventDefault(); irTab(a.dataset.tab); });
   $('res-filtro').oninput = pintarResumen;
   $('res-region').onchange = pintarResumen;
+  $('res-vista').onchange = pintarResumen;
+  $('mb-continua').onchange = mostrarMotivo;
   $('bec-filtro').oninput = pintarBecas;
   $('bec-estado').onchange = pintarBecas;
   $('btn-alta').onclick = () => abrirAlta();
@@ -101,16 +110,25 @@ async function cargarTab() {
 async function cargarResumen() {
   $('res-tbody').innerHTML = '<tr><td colspan="9" class="text-muted">Cargando…</td></tr>';
   st.resumen = await api.get(`/btu/resumen?anio=${st.anio}`);
-  const t = st.resumen.totales;
-  const met = [['Cupo total', t.cupo], ['Becas activas', t.activas],
-    ['Certificados faltantes', t.certificados_faltantes], ['Becas con datos a completar', t.datos_incompletos]];
-  $('res-metricas').innerHTML = met.map(([l, v]) =>
-    `<div class="col-6 col-md-3"><div class="metric"><div class="lbl">${l}</div><div class="val">${v ?? 0}</div></div></div>`).join('');
   pintarResumen();
 }
 
+const TH = (cols) => '<tr>' + cols.map(([t, num]) => `<th${num ? ' class="text-end"' : ''}>${t}</th>`).join('') + '</tr>';
+
 function pintarResumen() {
   if (!st.resumen) return;
+  const t = st.resumen.totales;
+  const cierre = $('res-vista').value === 'cierre';
+  const met = cierre
+    ? [['Listas para cerrar', `${t.listas_cierre} de ${t.activas}`], ['Sin definir si continúa', t.sin_continua],
+      ['Sin vínculo con EE o componente', t.sin_vinculo], ['Sin pago de diciembre', t.sin_diciembre]]
+    : [['Cupo total', t.cupo], ['Becas activas', t.activas],
+      ['Certificados faltantes', t.certificados_faltantes], ['Becas con datos a completar', t.datos_incompletos]];
+  $('res-metricas').innerHTML = met.map(([l, v]) =>
+    `<div class="col-6 col-md-3"><div class="metric"><div class="lbl">${l}</div><div class="val">${v ?? 0}</div></div></div>`).join('');
+  $('res-thead').innerHTML = cierre
+    ? TH([['Emaús'], ['Región'], ['Activas', 1], ['Listas para cerrar', 1], ['Sin definir si continúa', 1], ['No continúa sin motivo', 1], ['Sin vínculo', 1], ['Sin pago de diciembre', 1]])
+    : TH([['Emaús'], ['Región'], ['Cupo', 1], ['Activas', 1], ['Diferencia', 1], ['Bajas / egresos', 1], ['Certificados faltantes', 1], ['Datos a completar', 1], ['Rendido hasta']]);
   const f = $('res-filtro').value.trim().toLowerCase();
   const reg = $('res-region').value;
   const filas = st.resumen.filas.filter((r) => (!f || r.emaus.toLowerCase().includes(f)) && (!reg || r.region === reg));
@@ -124,6 +142,13 @@ function pintarResumen() {
       : r.diferencia > 0 ? `${r.diferencia} libres <i class="bi bi-arrow-down-circle ic-warn" title="Hay cupos sin usar"></i>`
       : `${-r.diferencia} de más <i class="bi bi-exclamation-triangle text-danger" title="Más becas activas que cupo"></i>`;
     const warn = (n) => (n ? `${n} <i class="bi bi-exclamation-triangle ic-warn"></i>` : '0');
+    if (cierre) {
+      return `<tr class="clic" data-emaus="${r.emaus_id}">
+        <td>${esc(r.emaus)}</td><td class="text-muted">${esc(r.region || '')}</td><td class="text-end">${r.activas}</td>
+        <td class="text-end">${r.listas_cierre}${r.activas && r.listas_cierre === r.activas ? ' <i class="bi bi-check-circle mes-ok" title="Completo"></i>' : ''}</td>
+        <td class="text-end">${warn(r.sin_continua)}</td><td class="text-end">${warn(r.sin_motivo)}</td>
+        <td class="text-end">${warn(r.sin_vinculo)}</td><td class="text-end">${warn(r.sin_diciembre)}</td></tr>`;
+    }
     return `<tr class="clic" data-emaus="${r.emaus_id}">
       <td>${esc(r.emaus)}</td><td class="text-muted">${esc(r.region || '')}</td>
       <td class="text-end">${r.cupo ?? '—'}</td><td class="text-end">${r.activas}</td><td class="text-end">${dif}</td>
@@ -169,9 +194,13 @@ function filtrarBecas() {
     if (e === 'baja') return b.estado !== 'activa';
     if (e === 'incompletas') return b.estado === 'activa' && (b.faltantes.length || b.revisar);
     if (e === 'sin-cert') return ['pendiente', 'rechazado'].includes(b.certificado_estado);
+    if (e === 'con-obs') return !!b.observaciones;
+    if (e.startsWith('p-')) return b.pendientes_cierre.includes(e.slice(2));
     return true;
   });
 }
+
+const iconoObs = (b) => (b.observaciones ? ` <i class="bi bi-chat-left-text text-muted" title="${esc(b.observaciones)}"></i>` : '');
 
 function pintarBecas() {
   if (!st.becas) return;
@@ -189,7 +218,7 @@ function pintarBecas() {
       : `<span class="badge text-bg-light border" title="${CERT_TXT[b.certificado_estado]}">Falta</span>`;
     const meses = Object.keys(MES_CORTO).map((m) => celdaMes(b, +m)).join('');
     return `<tr class="clic" data-id="${b.id}">
-      <td class="text-muted">${b.nro ?? ''}</td><td>${esc(b.apellido_nombres)}${warn}</td>
+      <td class="text-muted">${b.nro ?? ''}</td><td>${esc(b.apellido_nombres)}${warn}${iconoObs(b)}</td>
       <td class="text-muted">${esc(b.dni || '')}</td><td class="text-truncate" style="max-width:220px" title="${esc(b.carrera || '')}">${esc(b.carrera || '')}</td>
       <td>${b.anio_cursada ? b.anio_cursada + 'º' : ''}</td>
       <td><span class="badge bd-estado est-${b.estado}" title="${esc(b.motivo_baja || '')}">${ESTADO_TXT[b.estado]}${b.mes_fin && b.estado !== 'activa' ? ' (' + MES_CORTO[b.mes_fin] + ')' : ''}</span></td>
@@ -208,6 +237,7 @@ async function abrirFicha(id) {
   const dd = (v) => esc(v ?? '—') || '—';
   const falta = b.faltantes.length ? `<div class="alert alert-warning py-1 px-2 small mb-2"><i class="bi bi-exclamation-triangle"></i> Falta completar: ${b.faltantes.map((x) => CAMPO_TXT[x]).join(', ')}</div>` : '';
   const rev = b.revisar ? '<div class="alert alert-warning py-1 px-2 small mb-2"><i class="bi bi-exclamation-triangle"></i> Datos a revisar (PROGRESAR, año que cursa y EE).</div>' : '';
+  const pend = b.pendientes_cierre.length ? `<div class="small text-muted mb-2"><i class="bi bi-calendar-check"></i> Para el cierre falta: ${b.pendientes_cierre.map((x) => PEND_TXT[x]).join(', ')}</div>` : '';
   const acciones = [
     `<button class="btn btn-outline-primary btn-sm" id="fi-editar"><i class="bi bi-pencil"></i> Editar</button>`,
     b.estado === 'activa'
@@ -216,7 +246,7 @@ async function abrirFicha(id) {
     `<button class="btn btn-link btn-sm text-danger ms-auto" id="fi-eliminar" title="Solo para corregir una carga por error">Eliminar</button>`,
   ].join('');
   const accLabel = { alta: 'Alta', edicion: 'Edición', baja: 'Baja', reactivacion: 'Baja deshecha', apertura_anio: 'Apertura de año', cierre_anio: 'Cierre de año' };
-  $('fi-body').innerHTML = `${falta}${rev}<div class="d-flex gap-2 mb-3">${acciones}</div>
+  $('fi-body').innerHTML = `${falta}${rev}${pend}<div class="d-flex gap-2 mb-3">${acciones}</div>
     <dl class="row mb-2">
       <dt class="col-4">DNI</dt><dd class="col-8">${dd(b.dni)}</dd>
       <dt class="col-4">Sexo / edad</dt><dd class="col-8">${dd(b.sexo)} · ${b.edad != null ? b.edad + ' años' : '—'}${b.fecha_nacimiento ? ' (' + b.fecha_nacimiento.split('-').reverse().join('/') + ')' : ''}</dd>
@@ -225,7 +255,7 @@ async function abrirFicha(id) {
       <dt class="col-4">Carrera</dt><dd class="col-8">${dd(b.carrera)}${b.rama ? ' <span class="text-muted">(' + esc(b.rama) + ')</span>' : ''}</dd>
       <dt class="col-4">Cursada</dt><dd class="col-8">${b.anio_cursada ? b.anio_cursada + 'º año' : '—'} de ${b.duracion_carrera || '—'} · empezó en ${b.anio_inicio_carrera || '—'}</dd>
       <dt class="col-4">Beca</dt><dd class="col-8">cobra desde ${b.anio_inicio_beca || '—'} · este año desde ${mesNombre(b.mes_inicio).toLowerCase()}${b.mes_fin ? ' hasta ' + mesNombre(b.mes_fin).toLowerCase() : ''}</dd>
-      ${b.motivo_baja ? `<dt class="col-4">Motivo de baja</dt><dd class="col-8">${esc(b.motivo_baja)}</dd>` : ''}
+      ${b.motivo_baja ? `<dt class="col-4">${b.estado === 'activa' ? 'Motivo (no continúa)' : 'Motivo de baja'}</dt><dd class="col-8">${esc(b.motivo_baja)}</dd>` : ''}
       <dt class="col-4">PROGRESAR</dt><dd class="col-8">${sn(b.percibe_progresar)}</dd>
       <dt class="col-4">EE / componente</dt><dd class="col-8">${dd(b.espacio_educativo)} · ${dd(b.componente_plan)}</dd>
       <dt class="col-4">Sigue el año próximo</dt><dd class="col-8">${sn(b.continua_anio_siguiente)}</dd>
@@ -260,8 +290,21 @@ async function abrirFicha(id) {
 
 async function cargarEE(valor) {
   const lista = await api.get(`/btu/espacios-educativos?emaus_id=${st.emausId}`);
+  lista.unshift(st.cat.sin_ee);
   if (valor && !lista.includes(valor)) lista.push(valor);
-  opciones($('mb-ee'), lista.map((e) => [e, e]), valor || '', 'No pertenece a ningún EE');
+  opciones($('mb-ee'), lista.map((e) => [e, e]), valor || '', 'Sin completar');
+}
+
+// El motivo se pide solo si la beca está activa y no continúa el año próximo
+function mostrarMotivo() {
+  const activa = !st.becaEdit || st.becaEdit.estado === 'activa';
+  $('mb-motivo-wrap').classList.toggle('d-none', !(st.becaEdit && activa && $('mb-continua').value === 'false'));
+}
+
+function cargarMotivos(valor) {
+  const l = [...st.cat.motivos_baja];
+  if (valor && !l.includes(valor)) l.push(valor);
+  opciones($('mb-motivo'), l.map((m) => [m, m]), valor || '', 'Sin completar');
 }
 
 function llenarForm(datos) {
@@ -287,6 +330,9 @@ async function abrirAlta(pre = {}) {
   $('mb-aviso').classList.toggle('d-none', !aviso);
   $('mb-aviso').textContent = aviso;
   await cargarEE('');
+  cargarMotivos('');
+  mostrarMotivo();
+  $('mb-cert-ayuda').textContent = '';
   modal('modal-beca').show();
   setTimeout(() => $('form-beca').querySelector('[name=dni]').focus(), 300);
 }
@@ -299,7 +345,11 @@ async function abrirEdicion(b) {
   $('mb-aviso').classList.add('d-none');
   $('mb-error').textContent = '';
   await cargarEE(b.espacio_educativo);
+  cargarMotivos(b.motivo_baja);
   llenarForm(b);
+  mostrarMotivo();
+  $('mb-cert-ayuda').textContent = b.certificado_url && !b.certificado_url.startsWith('http')
+    ? 'Hoy está solo el nombre del archivo. Para poder abrirlo, reemplazalo por el link de Drive.' : '';
   modal('modal-beca').show();
 }
 
@@ -353,10 +403,13 @@ async function guardarBeca(e) {
   const d = leerForm();
   const err = $('mb-error');
   if (!d.apellido_nombres) { err.textContent = 'Ingresá apellido y nombres.'; return; }
-  if (d.anio_cursada && d.duracion_carrera && d.anio_cursada > d.duracion_carrera) {
+  // Solo se valida lo que cambió: un dato viejo de la planilla no tiene que impedir guardar otra cosa
+  const o = st.becaEdit || {};
+  const cambioCursada = d.anio_cursada !== (o.anio_cursada ?? null) || d.duracion_carrera !== (o.duracion_carrera ?? null);
+  if (cambioCursada && d.anio_cursada && d.duracion_carrera && d.anio_cursada > d.duracion_carrera) {
     err.textContent = 'El año que cursa no puede ser mayor que la duración de la carrera.'; return;
   }
-  if (d.certificado_url && !/^https?:\/\//.test(d.certificado_url)) { err.textContent = 'El certificado tiene que ser un link (https://…).'; return; }
+  if (d.certificado_url && d.certificado_url !== (o.certificado_url || '').trim() && !/^https?:\/\//.test(d.certificado_url)) { err.textContent = 'El certificado tiene que ser un link (https://…).'; return; }
   err.textContent = '';
   $('mb-guardar').disabled = true;
   try {
@@ -366,6 +419,7 @@ async function guardarBeca(e) {
       msg(`Cambios guardados: ${r.apellido_nombres}`);
     } else {
       delete d.revisar;
+      delete d.motivo_baja;
       r = await api.post('/btu/becas', { ...d, emaus_id: st.emausId, anio: st.anio, reemplaza_a_beca_id: st.reemplazaA });
       msg(r.aviso ? `Alta registrada. ${r.aviso}` : `Alta registrada: ${r.apellido_nombres}`, r.aviso ? 'warning' : 'success');
     }
@@ -509,7 +563,10 @@ async function cargarCierre() {
   const pv = await api.get(`/btu/cierre/preview?anio_origen=${st.anio}&emaus_id=${st.emausId}`);
   const emaus = st.cat.emaus.find((e) => e.id === st.emausId);
   const dest = pv.anio_destino;
-  const opMot = st.cat.motivos_baja.filter((m) => !m.startsWith('Egreso')).map((m) => `<option>${esc(m)}</option>`).join('');
+  const opMot = (sel) => st.cat.motivos_baja.filter((m) => !m.startsWith('Egreso'))
+    .map((m) => `<option ${m === sel ? 'selected' : ''}>${esc(m)}</option>`).join('');
+  const incompletas = pv.candidatos.filter((x) => x.pendientes_cierre.length).length;
+  const continuaTxt = (x) => (x.continua_anio_siguiente === true ? 'Sí' : x.continua_anio_siguiente === false ? 'No' : '<span class="text-muted">sin definir</span>');
   if (!pv.candidatos.length) {
     c.innerHTML = `<div class="card-sec p-3"><p class="mb-0">${esc(emaus.nombre)} no tiene becas activas en ${st.anio} para pasar a ${dest}.${pv.becas_destino ? ` Ya hay ${pv.becas_destino} becas cargadas en ${dest}.` : ''}</p></div>`;
     return;
@@ -523,20 +580,23 @@ async function cargarCierre() {
         <div class="ms-auto d-flex gap-3" id="cie-cuentas"></div>
       </div>
       ${pv.becas_destino ? `<div class="small text-muted mt-2"><i class="bi bi-info-circle"></i> Ya hay ${pv.becas_destino} becas en ${dest}. Las personas que ya estén en ${dest} no se duplican.</div>` : ''}
+      ${incompletas ? `<div class="small mt-2"><i class="bi bi-exclamation-triangle ic-warn"></i> ${incompletas} de ${pv.candidatos.length} becas tienen datos sin completar para el cierre (ícono junto al nombre). Conviene completarlos antes de abrir ${dest}.</div>` : ''}
     </div>
     <div class="card-sec p-2">
       <table class="table table-sm tabla-btu mb-0">
-        <thead><tr><th>Becado</th><th>Carrera</th><th>Año ${st.anio}</th><th>Cobró dic.</th><th style="width:170px">En ${dest}</th><th>Motivo (si es baja)</th></tr></thead>
+        <thead><tr><th>Becado</th><th>Carrera</th><th>Año ${st.anio}</th><th>Cobró dic.</th><th>¿Continúa? (informado)</th><th style="width:170px">En ${dest}</th><th style="width:260px">Motivo</th></tr></thead>
         <tbody>${pv.candidatos.map((x) => `<tr data-id="${x.beca_id}">
-          <td>${esc(x.apellido_nombres)}${x.ya_abierta ? ` <span class="badge text-bg-light border">ya en ${dest}</span>` : ''}</td>
+          <td>${esc(x.apellido_nombres)}${x.pendientes_cierre.length ? ` <i class="bi bi-exclamation-triangle ic-warn" title="Falta: ${x.pendientes_cierre.map((p) => PEND_TXT[p]).join(', ')}"></i>` : ''}${iconoObs(x)}${x.ya_abierta ? ` <span class="badge text-bg-light border">ya en ${dest}</span>` : ''}</td>
           <td class="text-truncate" style="max-width:240px">${esc(x.carrera || '')}</td>
-          <td>${x.anio_cursada ? x.anio_cursada + 'º' : '—'} de ${x.duracion_carrera || '—'}</td>
+          <td>${x.anio_cursada ? x.anio_cursada + 'º' : '—'} de ${x.duracion_carrera || '—'}${x.ultimo_anio ? ' <i class="bi bi-mortarboard" title="Último año de la carrera"></i>' : ''}</td>
           <td>${x.cobro_diciembre ? 'Sí' : '<span class="text-muted">sin rendir</span>'}</td>
+          <td>${continuaTxt(x)}</td>
           <td><select class="form-select form-select-sm cie-acc">
             <option value="continua" ${x.accion_sugerida === 'continua' ? 'selected' : ''}>Continúa (${x.anio_cursada ? x.anio_cursada + 1 + 'º año' : 'año ?'})</option>
             <option value="egresa" ${x.accion_sugerida === 'egresa' ? 'selected' : ''}>Egresa</option>
             <option value="baja" ${x.accion_sugerida === 'baja' ? 'selected' : ''}>Se da de baja</option></select></td>
-          <td><select class="form-select form-select-sm cie-mot ${x.accion_sugerida === 'baja' ? '' : 'd-none'}"><option value="">Elegí un motivo</option>${opMot}</select></td>
+          <td><select class="form-select form-select-sm cie-mot ${x.accion_sugerida === 'baja' ? '' : 'd-none'}"><option value="">Elegí un motivo</option>${opMot(x.motivo_baja)}</select>
+            <span class="small text-muted cie-egr ${x.accion_sugerida === 'egresa' ? '' : 'd-none'}">Egreso / Finalización de cursada</span></td>
         </tr>`).join('')}</tbody>
       </table>
       <p class="small text-muted px-1 pt-2 mb-2">Quienes continúan pasan a ${dest} con un año más de cursada, sin pagos ni certificado, y con PROGRESAR, año que cursa y EE marcados para revisar. Egresos y bajas quedan cerrados en ${st.anio} con diciembre como último mes, salvo que ya tengan otro.</p>
@@ -553,6 +613,7 @@ async function cargarCierre() {
   };
   document.querySelectorAll('.cie-acc').forEach((s) => s.onchange = () => {
     s.closest('tr').querySelector('.cie-mot').classList.toggle('d-none', s.value !== 'baja');
+    s.closest('tr').querySelector('.cie-egr').classList.toggle('d-none', s.value !== 'egresa');
     cuentas();
   });
   $('cie-cupo').oninput = cuentas;

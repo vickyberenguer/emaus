@@ -36,7 +36,7 @@ from scripts.scraper_control import build_services  # noqa: E402
 from sqlalchemy import create_engine  # noqa: E402
 from sqlalchemy.orm import sessionmaker  # noqa: E402
 
-from app.models.btu import BtuPersona, BtuBeca, BtuPago, BtuCupo  # noqa: E402
+from app.models.btu import BtuPersona, BtuBeca, BtuPago, BtuCupo, BtuHistorial  # noqa: E402
 from app.models.emaus import Emaus  # noqa: E402
 
 CONTROL_INFO_ID = "154D5iZe6oidBhIy4ZViqhgycjz4BmYC2hAs1BawsD5o"
@@ -124,6 +124,9 @@ REGLAS = [
 ]
 
 
+SIN_EE = "No pertenece a ningún EE"
+
+
 def mapear_columnas(encabezado: List[str]) -> Dict[str, int]:
     cols: Dict[str, int] = {}
     for idx, celda in enumerate(encabezado):
@@ -134,6 +137,10 @@ def mapear_columnas(encabezado: List[str]) -> Dict[str, int]:
             if clave not in cols and regla(h):
                 cols[clave] = idx
                 break
+        else:
+            # Formosa 2026: la columna del componente quedó con el título del EE repetido
+            if "espacio educativo" in h and idx == cols.get("espacio_educativo", -9) + 1:
+                cols["componente_plan"] = idx
     if "mes_fin" in cols:
         cols["pagos_desde"] = cols["mes_fin"] + 1
     return cols
@@ -171,19 +178,66 @@ def monto(v: str) -> Optional[float]:
 _hojas_cache: Dict[str, List[str]] = {}
 
 
-def _ejecutar(req, intentos: int = 6):
-    """Ejecuta un request de Sheets reintentando si Google limita la cuota (429) o falla transitoriamente."""
+def _reintentar(fn, intentos: int = 6):
+    """Ejecuta un pedido a Google reintentando si Google limita la cuota (429) o falla transitoriamente."""
     espera = 15
     for i in range(intentos):
         try:
-            return req.execute()
+            return fn()
         except Exception as e:  # googleapiclient.errors.HttpError
             st = getattr(getattr(e, "resp", None), "status", None)
-            if st in (429, 500, 503) and i < intentos - 1:
+            # OSError incluye cortes de red (SSL EOF, timeout, conexión reiniciada)
+            if (st in (429, 500, 502, 503) or isinstance(e, OSError)) and i < intentos - 1:
                 time.sleep(espera)
                 espera = min(espera * 2, 90)
                 continue
             raise
+
+
+def _ejecutar(req):
+    return _reintentar(req.execute)
+
+
+NO_COBRO = "NO COBRO"  # marca interna: pago con la celda pintada de rojo en la planilla
+
+
+def _link(c: Dict) -> Optional[str]:
+    """Link de una celda: hipervínculo común o archivo de Drive insertado como chip."""
+    if c.get("hyperlink"):
+        return c["hyperlink"]
+    for x in c.get("chipRuns", []):
+        uri = x.get("chip", {}).get("richLinkProperties", {}).get("uri")
+        if uri:
+            return uri
+    return None
+
+
+def _es_rojo(c: Dict) -> bool:
+    b = c.get("effectiveFormat", {}).get("backgroundColor", {})
+    r, g, a = (b.get(k, 0) for k in ("red", "green", "blue"))
+    return r >= 0.75 and g <= 0.45 and a <= 0.45
+
+
+def completar_con_formato(sheets_svc, spreadsheet_id: str, anio: int, cols: Dict[str, int],
+                          filas: List[List], fila_inicial: int) -> None:
+    """Agrega lo que no viene en los valores: el link del certificado y los pagos en rojo (no cobrados)."""
+    if not filas:
+        return
+    resp = _ejecutar(sheets_svc.spreadsheets().get(
+        spreadsheetId=spreadsheet_id,
+        ranges=[f"'{anio}'!A{fila_inicial}:AZ{fila_inicial + len(filas) - 1}"],
+        fields="sheets.data.rowData.values(hyperlink,chipRuns,effectiveFormat.backgroundColor)"))
+    grilla = resp["sheets"][0]["data"][0].get("rowData", [])
+    c_cert, c_pagos = cols.get("certificado"), cols["pagos_desde"]
+    for fila, g in zip(filas, grilla):
+        vals = g.get("values", [])
+        if c_cert is not None and c_cert < min(len(vals), len(fila)):
+            uri = _link(vals[c_cert])
+            if uri and len(uri) <= 500:
+                fila[c_cert] = uri
+        for j in range(c_pagos, min(c_pagos + 11, len(vals), len(fila))):
+            if str(fila[j]).strip() and _es_rojo(vals[j]):
+                fila[j] = NO_COBRO
 
 
 def _es_encabezado(r) -> bool:
@@ -218,6 +272,10 @@ def leer_hoja(sheets_svc, spreadsheet_id: str, anio: int):
     # el título "BECAS TERCIARIAS..." de la copia queda unas filas arriba de su encabezado: se descarta
     while datos and not any(str(c).strip() for c in datos[-1]):
         datos.pop()
+    try:
+        completar_con_formato(sheets_svc, spreadsheet_id, anio, cols, datos, fila_enc + 2)
+    except Exception as e:
+        return None, f"no se pudo leer el formato de la hoja {anio}: {str(e)[:120]}"
     return (cols, datos), None
 
 
@@ -235,7 +293,13 @@ def parsear_becado(cols: Dict[str, int], fila: List, anio: int, anio_actual: int
     for i in range(11):
         v = celda(fila, desde + i)
         if v:
-            pagos[2 + i] = monto(v)
+            pagos[2 + i] = NO_COBRO if v == NO_COBRO else monto(v)
+
+    # "Continúa" a veces trae directamente el motivo en vez de Sí/No
+    txt_continua = celda(fila, cols.get("continua"))
+    continua = si_no(txt_continua)
+    if txt_continua and continua is None:
+        continua, motivo = False, motivo or txt_continua
 
     d = {
         "nro": entero(celda(fila, cols.get("nro"))),
@@ -254,14 +318,14 @@ def parsear_becado(cols: Dict[str, int], fila: List, anio: int, anio_actual: int
         "anio_cursada": entero(celda(fila, cols.get("anio_cursada"))),
         "espacio_educativo": celda(fila, cols.get("espacio_educativo")) or None,
         "componente_plan": celda(fila, cols.get("componente_plan")) or None,
-        "continua_anio_siguiente": si_no(celda(fila, cols.get("continua"))),
+        "continua_anio_siguiente": continua,
         "motivo_baja": motivo, "mes_inicio": mes_ini if 2 <= mes_ini <= 12 else 2,
         "mes_fin": mes_fin if mes_fin and 2 <= mes_fin <= 12 else None,
         "observaciones": obs if obs and obs.lower() not in ("ok", "1") else None,
         "pagos": pagos, "avisos": [],
     }
     if d["espacio_educativo"] and normalizar_texto(d["espacio_educativo"]).startswith("no pert"):
-        d["espacio_educativo"] = None
+        d["espacio_educativo"] = SIN_EE  # dato completo: distinto de "sin completar" (None)
 
     certn = normalizar_texto(cert)
     if cert and certn not in ("baja", "0", "no", "falta"):
@@ -271,7 +335,7 @@ def parsear_becado(cols: Dict[str, int], fila: List, anio: int, anio_actual: int
         d["certificado_url"], d["certificado_estado"] = None, "pendiente"
 
     # Estado
-    ultimo_pagado = max([m for m, v in pagos.items()], default=None)
+    ultimo_pagado = max([m for m, v in pagos.items() if v != NO_COBRO], default=None)
     if d["mes_fin"]:
         d["estado"] = "egresada" if motivo and "egreso" in normalizar_texto(motivo) else "baja"
         d["motivo_baja"] = motivo or "Sin motivo cargado"
@@ -279,13 +343,15 @@ def parsear_becado(cols: Dict[str, int], fila: List, anio: int, anio_actual: int
             d["avisos"].append("tiene mes de baja pero no motivo")
         if ultimo_pagado and ultimo_pagado > d["mes_fin"]:
             d["avisos"].append(f"tiene pagos después del mes de baja ({d['mes_fin']})")
-    elif motivo and (anio < anio_actual or not pagos):
+    elif motivo and anio < anio_actual:
         d["estado"] = "egresada" if "egreso" in normalizar_texto(motivo) else "baja"
         d["mes_fin"] = ultimo_pagado or d["mes_inicio"]
     else:
         d["estado"] = "activa"
         if motivo:
             d["continua_anio_siguiente"] = False  # baja prevista a fin de año
+            if not pagos:
+                d["avisos"].append("tiene motivo de baja, sin mes de baja ni pagos: confirmar si llegó a cobrar")
     if "baja" in normalizar_texto(obs or "") and d["estado"] == "activa":
         d["revisar"] = True
         d["avisos"].append("dice BAJA en observaciones pero no tiene motivo ni mes de baja")
@@ -329,6 +395,10 @@ def guardar(db, emaus_id: int, anio: int, d: Dict, reporte: List[str], etiqueta:
         return "omitida"
     if beca and beca.origen == "plataforma":
         return "omitida"
+    if beca and (db.query(BtuHistorial.id).filter(BtuHistorial.beca_id == beca.id).first()
+                 or db.query(BtuPago.id).filter(BtuPago.beca_id == beca.id, BtuPago.usuario_id.isnot(None)).first()):
+        reporte.append(f"{etiqueta}: {d['apellido_nombres']} ya se modificó en la plataforma — no se pisó")
+        return "omitida"
     nueva = beca is None
     if nueva:
         beca = BtuBeca(persona_id=persona.id, emaus_id=emaus_id, anio=anio, origen="planilla")
@@ -340,7 +410,8 @@ def guardar(db, emaus_id: int, anio: int, d: Dict, reporte: List[str], etiqueta:
     db.flush()
     db.query(BtuPago).filter_by(beca_id=beca.id).delete()
     for mes, valor in d["pagos"].items():
-        db.add(BtuPago(beca_id=beca.id, mes=mes, pagado=True, monto=valor))
+        cobro = valor != NO_COBRO
+        db.add(BtuPago(beca_id=beca.id, mes=mes, pagado=cobro, monto=valor if cobro else None))
     for a in d["avisos"]:
         reporte.append(f"{etiqueta}: {d['apellido_nombres']} — {a}")
     return "nueva" if nueva else "actualizada"
@@ -394,9 +465,13 @@ def main():
     ap.add_argument("--cupos", action="store_true", help="Importar cupos desde CONTROL INFO BTU")
     ap.add_argument("--dry-run", action="store_true")
     ap.add_argument("--db-url", default=None, help="Otra base (ej. sqlite:///prueba.db) en vez de la del .env")
+    ap.add_argument("--anio-gestion", type=int, default=None, help="Año que todavía no se cerró (por defecto, según la fecha)")
     args = ap.parse_args()
     anios = [int(a) for a in args.anios.split(",")]
-    anio_actual = date.today().year
+    # Año en gestión: en enero y febrero todavía se está cerrando el anterior, así que un motivo
+    # cargado en una beca activa es una baja prevista y no una baja.
+    hoy = date.today()
+    anio_actual = args.anio_gestion or (hoy.year if hoy.month >= 3 else hoy.year - 1)
 
     if args.db_url:
         engine = create_engine(args.db_url)
@@ -413,13 +488,13 @@ def main():
     activas: Dict = {}
     nombres: Dict = {}
 
-    carpetas = listar_carpetas_diocesis(drive_svc)
+    carpetas = _reintentar(lambda: listar_carpetas_diocesis(drive_svc))
     if args.diocesis:
         carpetas = [c for c in carpetas if args.diocesis.lower() in c["name"].lower()]
     print(f"Carpetas: {len(carpetas)}  |  años: {anios}  |  {'DRY RUN' if args.dry_run else 'ESCRIBE'}")
 
     for carpeta in carpetas:
-        unidades = descubrir_unidades(drive_svc, carpeta)
+        unidades = _reintentar(lambda: descubrir_unidades(drive_svc, carpeta))
         if not unidades:
             reporte.append(f"{carpeta['name']}: carpeta sin planilla")
             continue
@@ -447,7 +522,7 @@ def main():
                 ya = set()
                 for b in becados:
                     for v in b["pagos"].values():
-                        if v:
+                        if v and v != NO_COBRO:
                             montos[(emaus_id, anio)][v] += 1
                     if args.dry_run:
                         res[b["estado"]] += 1

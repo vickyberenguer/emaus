@@ -4,6 +4,7 @@ Acceso: rol admin y rol btu (administrativo). Reemplaza las planillas
 "0 - <EMAÚS> BTU ..." de Drive y la planilla CONTROL INFO BTU.
 """
 import json
+from collections import Counter
 from datetime import date
 from typing import Optional
 
@@ -52,6 +53,9 @@ COMPONENTES_PLAN = [
     "Capacitador", "Apoyo Escolar", "No está vinculado con ningún componente del Plan",
 ]
 
+# Vínculo con el EE: None = sin completar; SIN_EE = se informó que no pertenece a ninguno.
+SIN_EE = "No pertenece a ningún EE"
+
 CAMPOS_OBLIGATORIOS = ["dni", "sexo", "fecha_nacimiento", "institucion", "nivel",
                        "ambito", "carrera", "anio_cursada"]
 
@@ -90,6 +94,22 @@ def _faltantes(beca: BtuBeca) -> list[str]:
     return [k for k in CAMPOS_OBLIGATORIOS if datos[k] in (None, "")]
 
 
+def _pendientes_cierre(beca: BtuBeca) -> list[str]:
+    """Lo que falta para poder cerrar el año de una beca activa."""
+    if beca.estado != "activa":
+        return []
+    p = []
+    if beca.continua_anio_siguiente is None:
+        p.append("continua")
+    elif beca.continua_anio_siguiente is False and not beca.motivo_baja:
+        p.append("motivo")
+    if not beca.espacio_educativo and not beca.componente_plan:
+        p.append("vinculo")
+    if not any(pg.mes == 12 for pg in beca.pagos):
+        p.append("diciembre")
+    return p
+
+
 def _edad(fecha: Optional[date]) -> Optional[int]:
     if not fecha:
         return None
@@ -116,7 +136,7 @@ def _beca_out(beca: BtuBeca) -> dict:
         "observaciones": beca.observaciones, "certificado_url": beca.certificado_url,
         "certificado_estado": beca.certificado_estado, "revisar": beca.revisar,
         "reemplaza_a_beca_id": beca.reemplaza_a_beca_id, "origen": beca.origen,
-        "faltantes": _faltantes(beca),
+        "faltantes": _faltantes(beca), "pendientes_cierre": _pendientes_cierre(beca),
         "pagos": {m: {"pagado": pagos[m].pagado,
                       "monto": float(pagos[m].monto) if pagos[m].monto is not None else None,
                       "observacion": pagos[m].observacion}
@@ -176,6 +196,7 @@ class BecaIn(BaseModel):
     certificado_url: Optional[str] = None
     certificado_estado: Optional[str] = None
     continua_anio_siguiente: Optional[bool] = None
+    motivo_baja: Optional[str] = None  # motivo previsto, si no continúa el año siguiente
     revisar: Optional[bool] = None
     reemplaza_a_beca_id: Optional[int] = None
 
@@ -245,6 +266,7 @@ def catalogos(db: Session = Depends(get_db), user: Usuario = Depends(acceso)):
         "anios": sorted(anios),
         "meses": MESES,
         "motivos_baja": MOTIVOS_BAJA,
+        "sin_ee": SIN_EE,
         "componentes_plan": COMPONENTES_PLAN,
         "carreras": carreras,
         "instituciones": instituciones,
@@ -285,7 +307,11 @@ def resumen(anio: int, db: Session = Depends(get_db), user: Usuario = Depends(ac
         activas = [b for b in bs if b.estado == "activa"]
         meses_pagados = [pg.mes for b in bs for pg in b.pagos if pg.pagado]
         c = cupos.get(e.id)
+        pend = Counter(x for b in activas for x in _pendientes_cierre(b))
         filas.append({
+            "sin_continua": pend["continua"], "sin_motivo": pend["motivo"],
+            "sin_vinculo": pend["vinculo"], "sin_diciembre": pend["diciembre"],
+            "listas_cierre": sum(1 for b in activas if not _pendientes_cierre(b)),
             "emaus_id": e.id, "emaus": e.nombre, "region": e.region,
             "cupo": c.cupo if c else None,
             "monto_mensual": float(c.monto_mensual) if c and c.monto_mensual is not None else None,
@@ -304,6 +330,8 @@ def resumen(anio: int, db: Session = Depends(get_db), user: Usuario = Depends(ac
         "activas": sum(f["activas"] for f in filas),
         "certificados_faltantes": sum(f["certificados_faltantes"] for f in filas),
         "datos_incompletos": sum(f["datos_incompletos"] for f in filas),
+        **{k: sum(f[k] for f in filas) for k in
+           ("sin_continua", "sin_motivo", "sin_vinculo", "sin_diciembre", "listas_cierre")},
     }
     return {"anio": anio, "filas": filas, "totales": totales}
 
@@ -455,6 +483,14 @@ def editar_beca(beca_id: int, body: BecaIn, db: Session = Depends(get_db),
         if campo in datos and getattr(beca, campo) != datos[campo]:
             cambios[campo] = [getattr(beca, campo), datos[campo]]
             setattr(beca, campo, datos[campo])
+    # Motivo previsto: solo en becas activas que no continúan (en las bajas se define al dar de baja)
+    if beca.estado == "activa":
+        motivo = datos.get("motivo_baja", beca.motivo_baja) if beca.continua_anio_siguiente is False else None
+        if motivo != beca.motivo_baja:
+            if motivo and motivo not in MOTIVOS_BAJA:
+                raise HTTPException(status_code=422, detail="Elegí un motivo de la lista")
+            cambios["motivo_baja"] = [beca.motivo_baja, motivo]
+            beca.motivo_baja = motivo
     if "carrera" in cambios:
         beca.rama = _rama(beca.carrera)
     if "certificado_url" in cambios and beca.certificado_url and beca.certificado_estado == "pendiente":
@@ -585,14 +621,20 @@ def cierre_preview(anio_origen: int, emaus_id: int, db: Session = Depends(get_db
     for b in becas:
         cobro_dic = any(p.mes == 12 and p.pagado for p in b.pagos)
         ultimo_anio = bool(b.duracion_carrera and b.anio_cursada and b.anio_cursada >= b.duracion_carrera)
-        if b.continua_anio_siguiente is False:
-            sugerida = "egresa" if ultimo_anio else "baja"
+        if b.motivo_baja == MOTIVO_EGRESO:
+            sugerida = "egresa"
+        elif b.continua_anio_siguiente is False:
+            sugerida = "egresa" if ultimo_anio and not b.motivo_baja else "baja"
+        elif b.continua_anio_siguiente is True:
+            sugerida = "continua"
         else:
             sugerida = "egresa" if ultimo_anio else "continua"
         candidatos.append({
             "beca_id": b.id, "apellido_nombres": b.persona.apellido_nombres, "dni": b.persona.dni,
             "carrera": b.carrera, "anio_cursada": b.anio_cursada, "duracion_carrera": b.duracion_carrera,
             "cobro_diciembre": cobro_dic, "continua_anio_siguiente": b.continua_anio_siguiente,
+            "motivo_baja": b.motivo_baja, "observaciones": b.observaciones,
+            "ultimo_anio": ultimo_anio, "pendientes_cierre": _pendientes_cierre(b),
             "ya_abierta": b.persona_id in ya_abiertas, "accion_sugerida": sugerida,
         })
     return {
@@ -625,7 +667,7 @@ def cierre_ejecutar(body: CierreIn, db: Session = Depends(get_db), user: Usuario
             continue
 
         if d.accion == "continua":
-            b.continua_anio_siguiente = True
+            b.continua_anio_siguiente, b.motivo_baja = True, None
             if db.query(BtuBeca).filter_by(persona_id=b.persona_id, anio=anio_dest).first():
                 resultado["omitidas"] += 1
                 continue

@@ -76,15 +76,13 @@
       <div class="d-flex gap-2 mb-2 px-1 align-items-center">
         <input id="res-filtro" class="form-control form-control-sm" style="max-width:220px" placeholder="Filtrar Emaús">
         <select id="res-region" class="form-select form-select-sm w-auto"><option value="">Todas las regiones</option></select>
+        <select id="res-vista" class="form-select form-select-sm w-auto" aria-label="Qué ver">
+          <option value="control">Control general</option><option value="cierre">Avance para el cierre</option></select>
         <span class="small text-muted ms-auto">Clic en un Emaús para ver sus becados</span>
       </div>
       <div class="table-responsive">
         <table class="table table-sm table-hover tabla-btu mb-0">
-          <thead><tr>
-            <th>Emaús</th><th>Región</th><th class="text-end">Cupo</th><th class="text-end">Activas</th>
-            <th class="text-end">Diferencia</th><th class="text-end">Bajas / egresos</th>
-            <th class="text-end">Certificados faltantes</th><th class="text-end">Datos a completar</th><th>Rendido hasta</th>
-          </tr></thead>
+          <thead id="res-thead"></thead>
           <tbody id="res-tbody"></tbody>
         </table>
       </div>
@@ -102,6 +100,11 @@
           <option value="">Todas</option><option value="activa">Activas</option>
           <option value="baja">Bajas y egresos</option><option value="incompletas">Con datos a completar</option>
           <option value="sin-cert">Sin certificado</option>
+          <option value="con-obs">Con observaciones</option>
+          <optgroup label="Falta para el cierre">
+            <option value="p-continua">Sin definir si continúa</option><option value="p-motivo">No continúa y falta el motivo</option>
+            <option value="p-vinculo">Sin vínculo con EE o componente</option><option value="p-diciembre">Sin pago de diciembre</option>
+          </optgroup>
         </select>
         <button class="btn btn-primary btn-sm" id="btn-alta"><i class="bi bi-person-plus"></i> Alta de becado</button>
       </div>
@@ -122,6 +125,7 @@
         · <span class="mes mes-pend">·</span> sin rendir
         · <span class="mes mes-na">–</span> fuera del período de la beca
         · <i class="bi bi-exclamation-triangle ic-warn"></i> datos a completar o revisar
+        · <i class="bi bi-chat-left-text"></i> tiene observaciones
       </div>
     </div>
   </section>
@@ -187,12 +191,15 @@
           <div class="col-md-3"><label class="form-label small">Comenzó a cobrar (año)</label><input type="number" min="1990" max="2100" class="form-control form-control-sm" name="anio_inicio_beca"></div>
           <div class="col-md-3"><label class="form-label small">Cobra desde (mes)</label><select class="form-select form-select-sm" name="mes_inicio" id="mb-mes-inicio"></select></div>
           <div class="col-md-3"><label class="form-label small">¿Sigue el año próximo?</label>
-            <select class="form-select form-select-sm" name="continua_anio_siguiente"><option value="">Sin definir</option><option value="true">Sí</option><option value="false">No</option></select></div>
+            <select class="form-select form-select-sm" name="continua_anio_siguiente" id="mb-continua"><option value="">Sin definir</option><option value="true">Sí</option><option value="false">No</option></select></div>
+          <div class="col-12 d-none" id="mb-motivo-wrap"><label class="form-label small">Motivo por el que no continúa</label>
+            <select class="form-select form-select-sm" name="motivo_baja" id="mb-motivo"></select></div>
 
           <div class="col-md-6"><label class="form-label small">Espacio Educativo</label><select class="form-select form-select-sm" name="espacio_educativo" id="mb-ee"></select></div>
           <div class="col-md-6"><label class="form-label small">Componente del Plan Emaús</label><select class="form-select form-select-sm" name="componente_plan" id="mb-comp"></select></div>
 
-          <div class="col-md-8"><label class="form-label small">Certificado (link de Drive)</label><input class="form-control form-control-sm" name="certificado_url" placeholder="https://drive.google.com/file/d/…"></div>
+          <div class="col-md-8"><label class="form-label small">Certificado (link de Drive)</label><input class="form-control form-control-sm" name="certificado_url" placeholder="https://drive.google.com/file/d/…">
+            <div class="form-text" id="mb-cert-ayuda"></div></div>
           <div class="col-md-4"><label class="form-label small">Estado del certificado</label>
             <select class="form-select form-select-sm" name="certificado_estado"><option value="pendiente">Pendiente</option><option value="presentado">Presentado</option><option value="aprobado">Aprobado</option><option value="rechazado">Rechazado</option></select></div>
           <div class="col-12"><label class="form-label small">Observaciones</label><textarea class="form-control form-control-sm" rows="2" name="observaciones"></textarea></div>
