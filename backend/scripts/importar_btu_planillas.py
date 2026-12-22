@@ -61,6 +61,11 @@ SIN_ASIGNAR = {
     "san roque": "planilla 2026 de toda la diócesis (Pinedo Gancedo + Roque Sáenz Peña) sin indicar el Emaús de cada beca",
 }
 
+# Hojas que existen pero no corresponden a becas vigentes ese año (emaus normalizado, año).
+SIN_BTU = {
+    ("salta", 2026): "sin BTU en 2026 (la hoja repite la lista 2025) — confirmado 22/12/2026",
+}
+
 
 def buscar_emaus(nombre: str, emaus_por_clave: Dict):
     """Prueba el nombre completo, el texto entre paréntesis y el nombre sin paréntesis
@@ -517,6 +522,9 @@ def main():
                 continue
             emaus_id, emaus_nombre = m
             for anio in anios:
+                if (normalizar_texto(emaus_nombre), anio) in SIN_BTU:
+                    reporte.append(f"{emaus_nombre} {anio}: NO se importa — {SIN_BTU[(normalizar_texto(emaus_nombre), anio)]}")
+                    continue
                 datos, err = leer_hoja(sheets_svc, planilla["id"], anio)
                 if err:
                     reporte.append(f"{emaus_nombre}: {err}")
