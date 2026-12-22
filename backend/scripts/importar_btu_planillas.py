@@ -34,6 +34,7 @@ from scripts.scraper_btu_becarios import (  # noqa: E402  (carga también el .en
 )
 from scripts.scraper_control import build_services  # noqa: E402
 from sqlalchemy import insert, create_engine  # noqa: E402
+from sqlalchemy.exc import OperationalError  # noqa: E402
 from sqlalchemy.orm import sessionmaker  # noqa: E402
 
 from app.models.btu import BtuPersona, BtuBeca, BtuPago, BtuCupo, BtuHistorial  # noqa: E402
@@ -201,6 +202,20 @@ def _reintentar(fn, intentos: int = 6):
 
 def _ejecutar(req):
     return _reintentar(req.execute)
+
+
+def _con_db(db, fn, intentos: int = 5):
+    """Ejecuta una tanda de grabación completa; si se corta la conexión con la base, deshace,
+    se reconecta y la repite entera (es idempotente: actualiza por persona y año)."""
+    for i in range(intentos):
+        try:
+            return fn()
+        except OperationalError:
+            db.rollback()
+            if i == intentos - 1:
+                raise
+            print("  … se cortó la conexión con la base, reintento", flush=True)
+            time.sleep(10 * (i + 1))
 
 
 NO_COBRO = "NO COBRO"  # marca interna: pago con la celda pintada de rojo en la planilla
@@ -480,8 +495,11 @@ def main():
     ap.add_argument("--dry-run", action="store_true")
     ap.add_argument("--db-url", default=None, help="Otra base (ej. sqlite:///prueba.db) en vez de la del .env")
     ap.add_argument("--anio-gestion", type=int, default=None, help="Año que todavía no se cerró (por defecto, según la fecha)")
+    ap.add_argument("--saltear", default="",
+                    help="Para retomar una corrida cortada: 'Emaús:año' ya importados, separados por ;")
     args = ap.parse_args()
     anios = [int(a) for a in args.anios.split(",")]
+    saltear = {x.strip() for x in args.saltear.split(";") if x.strip()}
     # Año en gestión: en enero y febrero todavía se está cerrando el anterior, así que un motivo
     # cargado en una beca activa es una baja prevista y no una baja.
     hoy = date.today()
@@ -525,6 +543,8 @@ def main():
                 if (normalizar_texto(emaus_nombre), anio) in SIN_BTU:
                     reporte.append(f"{emaus_nombre} {anio}: NO se importa — {SIN_BTU[(normalizar_texto(emaus_nombre), anio)]}")
                     continue
+                if f"{emaus_nombre}:{anio}" in saltear:
+                    continue
                 datos, err = leer_hoja(sheets_svc, planilla["id"], anio)
                 if err:
                     reporte.append(f"{emaus_nombre}: {err}")
@@ -535,24 +555,33 @@ def main():
                 for dni, n in vistos.items():
                     if n > 1:
                         reporte.append(f"{emaus_nombre} {anio}: DNI {dni} repetido {n} veces en la hoja")
-                res = Counter()
-                ya = set()
                 for b in becados:
                     for v in b["pagos"].values():
                         if v and v != NO_COBRO:
                             montos[(emaus_id, anio)][v] += 1
-                    if args.dry_run:
+
+                largo_reporte = len(reporte)
+
+                def grabar_hoja():
+                    del reporte[largo_reporte:]
+                    res = Counter()
+                    ya = set()
+                    for b in becados:
+                        if args.dry_run:
+                            res[b["estado"]] += 1
+                            for a in b["avisos"]:
+                                reporte.append(f"{emaus_nombre} {anio}: {b['apellido_nombres']} — {a}")
+                            continue
+                        if b["dni"] and b["dni"] in ya:
+                            continue  # DNI repetido en la hoja: se toma la primera fila
+                        ya.add(b["dni"])
+                        res[guardar(db, emaus_id, anio, b, reporte, f"{emaus_nombre} {anio}")] += 1
                         res[b["estado"]] += 1
-                        for a in b["avisos"]:
-                            reporte.append(f"{emaus_nombre} {anio}: {b['apellido_nombres']} — {a}")
-                        continue
-                    if b["dni"] and b["dni"] in ya:
-                        continue  # DNI repetido en la hoja: se toma la primera fila
-                    ya.add(b["dni"])
-                    res[guardar(db, emaus_id, anio, b, reporte, f"{emaus_nombre} {anio}")] += 1
-                    res[b["estado"]] += 1
-                if not args.dry_run:
-                    db.commit()
+                    if not args.dry_run:
+                        db.commit()
+                    return res
+
+                res = _con_db(db, grabar_hoja)
                 activas[(emaus_id, anio)] = res["activa"]
                 nombres[emaus_id] = emaus_nombre
                 resumen = dict(res)
@@ -560,7 +589,7 @@ def main():
                 print(f"  {emaus_nombre:28s} {anio}: {len(becados):3d} filas  {resumen}")
 
     if args.cupos:
-        cupos = importar_cupos(sheets_svc, db, anios, emaus_por_clave, reporte, args.dry_run)
+        cupos = _con_db(db, lambda: importar_cupos(sheets_svc, db, anios, emaus_por_clave, reporte, args.dry_run))
         for (eid, anio), act in sorted(activas.items(), key=lambda x: (x[0][1], nombres[x[0][0]])):
             cupo = cupos.get((eid, anio))
             if cupo is None:
