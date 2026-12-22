@@ -33,7 +33,7 @@ from scripts.scraper_btu_becarios import (  # noqa: E402  (carga también el .en
     listar_carpetas_diocesis, descubrir_unidades,
 )
 from scripts.scraper_control import build_services  # noqa: E402
-from sqlalchemy import create_engine  # noqa: E402
+from sqlalchemy import insert, create_engine  # noqa: E402
 from sqlalchemy.orm import sessionmaker  # noqa: E402
 
 from app.models.btu import BtuPersona, BtuBeca, BtuPago, BtuCupo, BtuHistorial  # noqa: E402
@@ -343,6 +343,14 @@ def parsear_becado(cols: Dict[str, int], fila: List, anio: int, anio_actual: int
             d["avisos"].append("tiene mes de baja pero no motivo")
         if ultimo_pagado and ultimo_pagado > d["mes_fin"]:
             d["avisos"].append(f"tiene pagos después del mes de baja ({d['mes_fin']})")
+    elif re.match(r"baja\b", normalizar_texto(obs or "")):
+        # Observaciones "BAJA" = no está activa (criterio confirmado 22/12/2026), aunque falte el mes
+        d["estado"] = "egresada" if motivo and "egreso" in normalizar_texto(motivo) else "baja"
+        d["mes_fin"] = ultimo_pagado or d["mes_inicio"]
+        d["motivo_baja"] = motivo or "Sin motivo cargado"
+        d["continua_anio_siguiente"] = False
+        d["avisos"].append("dice BAJA sin mes de baja: se tomó el último mes cobrado"
+                           + ("" if motivo else "; falta el motivo"))
     elif motivo and anio < anio_actual:
         d["estado"] = "egresada" if "egreso" in normalizar_texto(motivo) else "baja"
         d["mes_fin"] = ultimo_pagado or d["mes_inicio"]
@@ -354,7 +362,7 @@ def parsear_becado(cols: Dict[str, int], fila: List, anio: int, anio_actual: int
                 d["avisos"].append("tiene motivo de baja, sin mes de baja ni pagos: confirmar si llegó a cobrar")
     if "baja" in normalizar_texto(obs or "") and d["estado"] == "activa":
         d["revisar"] = True
-        d["avisos"].append("dice BAJA en observaciones pero no tiene motivo ni mes de baja")
+        d["avisos"].append("menciona una baja en observaciones pero figura activa: revisar")
     if not d["dni"]:
         d["avisos"].append("sin DNI")
     return d
@@ -409,9 +417,10 @@ def guardar(db, emaus_id: int, anio: int, d: Dict, reporte: List[str], etiqueta:
     beca.revisar = bool(d.get("revisar"))
     db.flush()
     db.query(BtuPago).filter_by(beca_id=beca.id).delete()
-    for mes, valor in d["pagos"].items():
-        cobro = valor != NO_COBRO
-        db.add(BtuPago(beca_id=beca.id, mes=mes, pagado=cobro, monto=valor if cobro else None))
+    filas = [{"beca_id": beca.id, "mes": mes, "pagado": v != NO_COBRO, "monto": None if v == NO_COBRO else v}
+             for mes, v in d["pagos"].items()]
+    if filas:
+        db.execute(insert(BtuPago), filas)  # un solo INSERT por beca
     for a in d["avisos"]:
         reporte.append(f"{etiqueta}: {d['apellido_nombres']} — {a}")
     return "nueva" if nueva else "actualizada"
