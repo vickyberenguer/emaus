@@ -140,7 +140,7 @@ function pintarFicha() {
     acc: () => `<div class="card border-0 shadow-sm p-2">${tabla(['Mes', 'Acción', 'Estado'], F.acciones.map((a) => `<tr><td class="text-capitalize">${MESES[a.mes]}</td><td>${esc(a.texto)}${a.vencida ? ' <span class="badge text-bg-danger">Vencida</span>' : ''}</td><td class="text-nowrap">${[['hecha', 'Hecha', 'success'], ['no_aplica', 'No aplica', 'secondary']].map(([v, t, c]) => `<button class="btn btn-sm btn-${a.estado === v ? '' : 'outline-'}${c} me-1" data-accion="${a.accion_id}" data-mes="${a.mes}" data-anio="${a.anio}" data-estado="${a.estado === v ? '' : v}">${t}</button>`).join('')}</td></tr>`), 'No hay acciones cargadas para este semestre.')}</div>`,
     met: () => `<div class="card border-0 shadow-sm p-2"><form class="input-group input-group-sm mb-2" id="form-meta"><input class="form-control" id="m-texto" maxlength="2000" placeholder="Nueva meta del semestre" required><button class="btn btn-primary">Agregar</button></form>${tabla(['Semestre', 'Meta', 'Cumplida', ''], F.metas.map((m) => `<tr><td class="text-nowrap">${m.semestre}º ${m.anio}</td><td class="pre">${esc(m.texto)}</td><td><select class="form-select form-select-sm w-auto" data-meta="${m.id}">${[['', 'Sin evaluar'], ['si', 'Sí'], ['no', 'No']].map(([v, t]) => `<option value="${v}" ${(m.cumplida === null ? '' : m.cumplida ? 'si' : 'no') === v ? 'selected' : ''}>${t}</option>`).join('')}</select></td><td>${admin() ? `<button class="btn btn-sm btn-link text-danger p-0" data-borrar="metas/${m.id}" title="Borrar"><i class="bi bi-trash"></i></button>` : ''}</td></tr>`), 'Sin metas cargadas.')}</div>`,
     hit: contenidoHitos, arc: contenidoArchivos, dat: contenidoDatos,
-    con: () => `${historialReferentes()}<div class="card border-0 shadow-sm p-2"><div><button class="btn btn-sm btn-outline-primary mb-2" onclick="editarContacto()"><i class="bi bi-person-plus"></i> Agregar persona</button></div>${tabla(['Nombre', 'Rol', 'Teléfono', 'Mail', ''], F.contactos.map((c) => `<tr><td>${esc(c.nombre)}</td><td>${esc(c.rol)}</td><td class="text-nowrap">${esc(c.telefono || '—')}</td><td>${esc(c.mail || '—')}</td><td class="text-nowrap"><button class="btn btn-sm btn-link p-0 me-2" onclick="editarContacto(${c.id})" title="Editar"><i class="bi bi-pencil"></i></button><button class="btn btn-sm btn-link text-danger p-0" data-borrar="contactos/${c.id}" title="Quitar"><i class="bi bi-trash"></i></button></td></tr>`), 'Todavía no hay personas cargadas.')}</div>`,
+    con: () => `${historialReferentes()}${tarjetaAtl()}<div class="card border-0 shadow-sm p-2"><div><button class="btn btn-sm btn-outline-primary mb-2" onclick="editarContacto()"><i class="bi bi-person-plus"></i> Agregar persona</button></div>${tabla(['Nombre', 'Rol', 'Teléfono', 'Mail', ''], F.contactos.map((c) => `<tr><td>${esc(c.nombre)}</td><td>${esc(c.rol)}</td><td class="text-nowrap">${esc(c.telefono || '—')}</td><td>${esc(c.mail || '—')}</td><td class="text-nowrap"><button class="btn btn-sm btn-link p-0 me-2" onclick="editarContacto(${c.id})" title="Editar"><i class="bi bi-pencil"></i></button><button class="btn btn-sm btn-link text-danger p-0" data-borrar="contactos/${c.id}" title="Quitar"><i class="bi bi-trash"></i></button></td></tr>`), 'Todavía no hay personas cargadas.')}</div>`,
     ee: contenidoEE,
     btu: contenidoBTU,
     est: contenidoEstab,
@@ -444,12 +444,33 @@ function editarContacto(id) {
   $('form-con').reset();
   $('c-roles').innerHTML = opciones(OPC.roles_contacto);
   if (c) { $('c-nombre').value = c.nombre; $('c-rol').value = c.rol; $('c-tel').value = c.telefono || ''; $('c-mail').value = c.mail || ''; }
+  $('c-atl').innerHTML = '';
+  elegirAtl();
   modal('modal-con').show();
+}
+
+// Con rol ATL, el mail del contacto pasa a ser el ingreso del usuario ATL de ese Emaús
+function elegirAtl() {
+  const es = !FICHA.proyecto && $('c-rol').value.trim().toUpperCase() === 'ATL';
+  const cuentas = es ? FICHA.atl || [] : [];
+  $('c-atl-caja').classList.toggle('hidden', !cuentas.length);
+  $('c-atl-sin').classList.toggle('hidden', !es || cuentas.length > 0);
+  if (!cuentas.length) return;
+  const select = $('c-atl'), limpio = (v) => v.trim().toLowerCase();
+  if (!select.options.length) {
+    delete select.dataset.elegido;
+    select.innerHTML = `${cuentas.map((a) => `<option value="${a.id}">${esc(a.nombre)} · ${esc(a.mail)}</option>`).join('')}<option value="0">Ninguno: es solo un contacto</option>`;
+  }
+  if (select.dataset.elegido) return;
+  const suyo = cuentas.find((a) => limpio(a.mail) === limpio($('c-mail').value) || limpio(a.nombre) === limpio($('c-nombre').value))
+    || (cuentas.length === 1 ? cuentas[0] : null);
+  select.value = suyo ? suyo.id : 0;
 }
 
 async function guardarContacto(e) {
   e.preventDefault();
   const datos = { ...deFicha(), nombre: $('c-nombre').value, rol: $('c-rol').value, telefono: $('c-tel').value, mail: $('c-mail').value };
+  if (!$('c-atl-caja').classList.contains('hidden')) datos.atl_id = Number($('c-atl').value);
   await intentar(async () => {
     if (contactoId) await api.put(`/seguimiento/contactos/${contactoId}`, datos);
     else await api.post('/seguimiento/contactos', datos);
@@ -559,3 +580,6 @@ intentar(async () => {
   const dia = location.hash.match(/^#agenda-(\d{4}-\d{2}-\d{2})$/);
   if (dia) abrirAgenda(dia[1]);
 });
+
+document.addEventListener('input', (e) => { if (['c-rol', 'c-nombre', 'c-mail'].includes(e.target.id)) elegirAtl(); });
+document.addEventListener('change', (e) => { if (e.target.id === 'c-atl') e.target.dataset.elegido = '1'; });

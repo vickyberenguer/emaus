@@ -163,8 +163,8 @@ async function cargarATL() {
   const r = await api.get('/seguimiento/atl');
   listaAtl = r.atl;
   $('atl-lista').innerHTML = r.atl.map((a) => `<div class="border-bottom py-2" data-atl="${a.id}" data-busca="${esc(`${a.emaus} ${a.nombre}`.toLowerCase())}">
-      <div class="small"><b>${esc(a.emaus)}</b> · ${esc(a.nombre)} <span class="text-muted">· ingresa con ${esc(a.ingreso)}</span></div>
-      <div class="row g-1"><div class="col-sm-8"><input type="email" class="form-control form-control-sm atl-mail" value="${esc(a.mail || '')}" placeholder="Mail para avisos" maxlength="200" aria-label="Mail para avisos de ${esc(a.nombre)}"></div>
+      <div class="small"><b>${esc(a.emaus)}</b> · ${esc(a.nombre)}${a.mail ? ` <span class="text-warning-emphasis">· todavía ingresa con ${esc(a.ingreso)}: al guardar pasa a ingresar con este (vacialo si no querés)</span>` : ''}</div>
+      <div class="row g-1"><div class="col-sm-8"><input type="email" class="form-control form-control-sm atl-mail" value="${esc(a.mail || a.ingreso)}" placeholder="Mail del ATL" maxlength="200" aria-label="Mail de ${esc(a.nombre)}"></div>
       <div class="col-sm-4"><input type="tel" class="form-control form-control-sm atl-tel" value="${esc(a.telefono || '')}" placeholder="Teléfono" maxlength="30" aria-label="Teléfono de ${esc(a.nombre)}"></div></div></div>`).join('')
     + (r.sin_atl.length ? `<div class="small text-muted mt-2">Emaúses sin ATL cargado: ${esc(r.sin_atl.join(', '))}. Se dan de alta en Admin.</div>` : '');
 }
@@ -175,22 +175,25 @@ async function guardarATL(e) {
   const boton = e.submitter;
   boton.disabled = true;
   let cambios = 0;
-  try {
-    for (const a of listaAtl) {
-      const fila = document.querySelector(`[data-atl="${a.id}"]`);
-      const mail = fila.querySelector('.atl-mail').value.trim(), telefono = fila.querySelector('.atl-tel').value.trim();
-      if (mail === (a.mail || '') && telefono === (a.telefono || '')) continue;
+  const errores = [];
+  for (const a of listaAtl) {
+    const fila = document.querySelector(`[data-atl="${a.id}"]`);
+    const mail = fila.querySelector('.atl-mail').value.trim(), telefono = fila.querySelector('.atl-tel').value.trim();
+    if (!a.mail && mail === a.ingreso && telefono === (a.telefono || '')) continue;
+    try {
       await api.put(`/seguimiento/atl/${a.id}`, { mail, telefono });
       cambios += 1;
+    } catch (err) {
+      errores.push(`${a.nombre} (${a.emaus}): ${err.message}`);
     }
-    await cargarATL();
-    $('atl-ok').textContent = cambios ? `Guardado (${cambios}).` : 'No había cambios.';
-  } catch (err) {
-    $('atl-error').textContent = err.message;
-    $('atl-error').classList.remove('hidden');
-  } finally {
-    boton.disabled = false;
   }
+  await intentar(cargarATL);
+  $('atl-ok').textContent = cambios ? `Guardado (${cambios}).` : errores.length ? '' : 'No había cambios.';
+  if (errores.length) {
+    $('atl-error').textContent = errores.join(' · ');
+    $('atl-error').classList.remove('hidden');
+  }
+  boton.disabled = false;
 }
 
 document.addEventListener('submit', (e) => { if (e.target.id === 'form-atl') guardarATL(e); });
@@ -198,4 +201,30 @@ document.addEventListener('input', (e) => {
   if (e.target.id !== 'atl-filtro') return;
   const t = e.target.value.toLowerCase();
   document.querySelectorAll('[data-atl]').forEach((x) => x.classList.toggle('hidden', !x.dataset.busca.includes(t)));
+});
+
+// ===== Usuario ATL en Contactos =====
+function tarjetaAtl() {
+  if (FICHA.proyecto) return '';
+  const cuentas = FICHA.atl || [];
+  const filas = cuentas.map((a) => `<form class="row g-1 align-items-center mb-1" data-cuenta-atl="${a.id}">
+      <div class="col-md-3 small"><b>${esc(a.nombre)}</b></div>
+      <div class="col-md-5"><input type="email" class="form-control form-control-sm atl-mail" value="${esc(a.aparte || a.mail)}" maxlength="200" required aria-label="Mail de ${esc(a.nombre)}"></div>
+      <div class="col-md-3"><input type="tel" class="form-control form-control-sm atl-tel" value="${esc(a.telefono || '')}" placeholder="Teléfono" maxlength="30" aria-label="Teléfono de ${esc(a.nombre)}"></div>
+      <div class="col-md-1 d-grid"><button class="btn btn-sm btn-outline-primary">Guardar</button></div>
+      ${a.aparte ? `<div class="col-12 small text-warning-emphasis">Todavía ingresa con ${esc(a.mail)}: tocá Guardar para que ingrese con este.</div>` : ''}
+    </form>`).join('');
+  return `<div class="card border-0 shadow-sm p-2 mb-2"><div class="fw-semibold mb-1"><i class="bi bi-person-badge"></i> ATL del Emaús</div>
+    ${cuentas.length ? `<div class="small text-muted mb-2">Con este mail ingresa a cargar el relevamiento y ahí le llegan los avisos. Si lo cambiás, avisale: la contraseña es la misma.</div>${filas}`
+    : '<div class="small text-muted">No tiene usuario ATL. Lo da de alta un administrador en Admin.</div>'}</div>`;
+}
+
+document.addEventListener('submit', (e) => {
+  const form = e.target.closest('[data-cuenta-atl]');
+  if (!form) return;
+  e.preventDefault();
+  intentar(async () => {
+    await api.put(`/seguimiento/atl/${form.dataset.cuentaAtl}`, { mail: form.querySelector('.atl-mail').value, telefono: form.querySelector('.atl-tel').value });
+    await refrescar();
+  });
 });

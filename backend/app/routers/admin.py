@@ -1,4 +1,5 @@
 import logging
+from app import atl
 from app.asignaciones import reconciliar
 from fastapi import APIRouter, Depends, HTTPException, status, UploadFile, File
 from sqlalchemy.orm import Session
@@ -137,8 +138,11 @@ def actualizar_usuario(usuario_id: int, body: UsuarioUpdate, db: Session = Depen
     if "telefono" in data:
         data["telefono"] = _limpiar_telefono(data["telefono"])
 
+    anterior = usuario.email
     for field, value in data.items():
         setattr(usuario, field, value)
+    if usuario.email != anterior and usuario.rol == RolEnum.atl:
+        _seguir_mail_atl(db, usuario, anterior)
 
     db.commit()
     db.refresh(usuario)
@@ -174,6 +178,16 @@ def listar_asignaciones(db: Session = Depends(get_db)):
             responsable_id=r.id, nombre=r.nombre, apellido=r.apellido, email=r.email, emaus_ids=emaus_ids,
         ))
     return resultado
+
+
+def _seguir_mail_atl(db: Session, usuario: Usuario, anterior: str) -> None:
+    """Accesorio: si falla, el usuario se guarda igual."""
+    try:
+        with db.begin_nested():
+            atl.sincronizar(db, usuario, anterior)
+            db.flush()
+    except Exception:
+        logging.getLogger(__name__).exception("No se pudieron actualizar los contactos del ATL")
 
 
 def _registrar_historial(db: Session, emaus_ids) -> None:

@@ -493,29 +493,32 @@ def listar_atl(db: Session = Depends(get_db), u: Usuario = Depends(solo_admin)):
 
 
 class AtlIn(BaseModel):
-    mail: str | None = None  # vacío: usar el mail con el que ingresa
+    mail: str | None = None  # vacío: queda el mail con el que ya ingresa
     telefono: str | None = None
 
 
 @router.put("/atl/{usuario_id}", status_code=204)
-def guardar_atl(usuario_id: int, body: AtlIn, db: Session = Depends(get_db), u: Usuario = Depends(solo_admin)):
+def guardar_atl(usuario_id: int, body: AtlIn, db: Session = Depends(get_db), u: Usuario = Depends(usuario_panel)):
+    """El admin, cualquier ATL; el referente, los de sus Emaúses. Cambia el mail con el que ingresa."""
     x = db.get(Usuario, usuario_id)
-    if not x or rol_de(x) != "atl":
+    if not x or rol_de(x) != "atl" or x.emaus_id not in mis_emaus_ids(db, u):
         raise HTTPException(404, "ATL no encontrado")
-    mail = (body.mail or "").strip().lower()
-    if mail and not re.fullmatch(r"[^@\s<>\"',;:]+@[^@\s<>\"',;:]+\.[a-z]{2,}", mail):
-        raise HTTPException(400, "Ese mail no parece válido")
-    fila = db.get(SegMail, x.id)
-    if mail and mail != x.email.lower():
-        if not fila:
-            fila = SegMail(usuario_id=x.id)
-            db.add(fila)
-        fila.mail = mail[:200]
-    elif fila:
-        db.delete(fila)
-    x.telefono = texto(body.telefono, 30)
+    actualizar_atl(db, x, (body.mail or "").strip(), texto(body.telefono, 30))
+    if not (body.mail or "").strip():  # vaciar el campo descarta un mail de avisos cargado antes
+        fila = db.get(SegMail, x.id)
+        if fila:
+            db.delete(fila)
     db.commit()
     return Response(status_code=204)
+
+
+def actualizar_atl(db: Session, x: Usuario, mail: str, telefono: str | None) -> None:
+    if mail:
+        try:
+            atl.cambiar_ingreso(db, x, mail)
+        except ValueError as e:
+            raise HTTPException(400, str(e))
+    x.telefono = telefono
 
 
 @router.get("/panel")
@@ -566,6 +569,13 @@ def evento(ctx: Contexto, ev: SegAgenda) -> dict:
     }
 
 
+def cuentas_atl(db: Session, emaus_id: int) -> list[dict]:
+    """Los usuarios ATL del Emaús: es la fuente del dato, no una copia."""
+    propios = atl.mails(db)
+    return [{"id": x.id, "nombre": nombre(x), "mail": x.email, "aparte": propios.get(x.id), "telefono": x.telefono}
+            for x in atl.atls_de(db, {emaus_id})]
+
+
 def seguimiento_de(db: Session, ctx: Contexto, campo: str, valor: int) -> dict:
     """Actividades, mensajes, contactos y metas de un Emaús o un proyecto."""
     actividades = (db.query(SegActividad).filter(getattr(SegActividad, campo) == valor)
@@ -588,6 +598,7 @@ def seguimiento_de(db: Session, ctx: Contexto, campo: str, valor: int) -> dict:
                       for c in db.query(SegContacto)
                       .filter(getattr(SegContacto, campo) == valor, SegContacto.activo == True)  # noqa: E712
                       .order_by(SegContacto.nombre)],
+        "atl": cuentas_atl(db, valor) if campo == "emaus_id" else [],
         "metas": [{"id": m.id, "anio": m.anio, "semestre": m.semestre, "texto": m.texto, "cumplida": m.cumplida}
                   for m in db.query(SegMeta).filter(getattr(SegMeta, campo) == valor)
                   .order_by(SegMeta.anio.desc(), SegMeta.semestre.desc(), SegMeta.id)],
@@ -892,6 +903,7 @@ class ContactoIn(BaseModel):
     rol: str
     telefono: str | None = None
     mail: str | None = None
+    atl_id: int | None = None  # usuario ATL a actualizar; 0 = es solo un contacto
 
 
 def datos_contacto(body: ContactoIn) -> dict:
@@ -899,11 +911,29 @@ def datos_contacto(body: ContactoIn) -> dict:
             "telefono": texto(body.telefono, 30), "mail": texto(body.mail, 200)}
 
 
+def pasar_al_usuario(db: Session, c: SegContacto, atl_id: int | None) -> None:
+    """Un contacto ATL con mail actualiza el usuario ATL de ese Emaús, así no queda desactualizado."""
+    if not c.emaus_id or (c.rol or "").strip().upper() != "ATL" or not c.mail or atl_id == 0:
+        return
+    disponibles = atl.atls_de(db, {c.emaus_id})
+    if atl_id:
+        x = next((a for a in disponibles if a.id == atl_id), None)
+        if not x:
+            raise HTTPException(400, "Ese usuario ATL no es de este Emaús")
+    else:
+        x = disponibles[0] if len(disponibles) == 1 else None
+    if x:
+        c.mail = c.mail.lower()
+        actualizar_atl(db, x, c.mail, c.telefono or x.telefono)
+
+
 @router.post("/contactos", status_code=201)
 def nuevo_contacto(body: ContactoIn, db: Session = Depends(get_db), u: Usuario = Depends(usuario_panel)):
     de = espacio_propio(db, u, body.emaus_id, body.proyecto_id)
     c = SegContacto(**de, **datos_contacto(body))
     db.add(c)
+    db.flush()
+    pasar_al_usuario(db, c, body.atl_id)
     db.commit()
     return {"id": c.id}
 
@@ -922,6 +952,7 @@ def editar_contacto(contacto_id: int, body: ContactoIn, db: Session = Depends(ge
     c = contacto_propio(db, u, contacto_id)
     for campo, valor in datos_contacto(body).items():
         setattr(c, campo, valor)
+    pasar_al_usuario(db, c, body.atl_id)
     db.commit()
     return Response(status_code=204)
 

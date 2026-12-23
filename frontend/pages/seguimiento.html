@@ -228,6 +228,11 @@
       <label class="form-label small" for="c-rol">Rol</label><input class="form-control mb-2" id="c-rol" maxlength="60" list="c-roles" required><datalist id="c-roles"></datalist>
       <label class="form-label small" for="c-tel">Teléfono</label><input type="tel" class="form-control mb-2" id="c-tel" maxlength="30">
       <label class="form-label small" for="c-mail">Mail</label><input type="email" class="form-control" id="c-mail" maxlength="200">
+      <div class="mt-2 hidden" id="c-atl-caja">
+        <label class="form-label small" for="c-atl">Actualizar el usuario ATL</label><select class="form-select form-select-sm" id="c-atl"></select>
+        <div class="form-text">Ese usuario pasa a ingresar con este mail (misma contraseña) y ahí le llegan los avisos. Avisale si cambia.</div>
+      </div>
+      <div class="form-text hidden" id="c-atl-sin">Este Emaús no tiene usuario ATL: pedile el alta a un administrador.</div>
     </div>
     <div class="modal-footer"><button class="btn btn-sm btn-primary">Guardar</button></div>
   </form></div>
@@ -341,7 +346,7 @@
   <div class="modal-dialog modal-lg modal-dialog-scrollable"><form class="modal-content" id="form-atl">
     <div class="modal-header"><h6 class="modal-title">Mails de los ATL</h6><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Cerrar"></button></div>
     <div class="modal-body">
-      <p class="small text-muted">Si "Mail para avisos" queda vacío, se usa el mail con el que ingresa. Cargarlo acá no cambia su ingreso.</p>
+      <p class="small text-muted">Es el mail con el que cada ATL ingresa y al que le llegan los avisos. Si lo cambiás, avisale: la contraseña es la misma.</p>
       <input class="form-control form-control-sm mb-2" id="atl-filtro" placeholder="Filtrar por Emaús o nombre...">
       <div id="atl-lista"></div>
       <div class="alert alert-danger py-2 small mt-2 mb-0 hidden" id="atl-error"></div>
