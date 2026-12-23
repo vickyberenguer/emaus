@@ -150,7 +150,7 @@ function pintarFicha() {
     <div class="d-flex flex-wrap gap-2 align-items-center mb-2">
       <button class="btn btn-sm btn-outline-secondary" data-ver="panel"><i class="bi bi-arrow-left"></i> Panel</button>
       <h5 class="mb-0"><span class="dot ${r.semaforo}"></span>${esc(r.nombre)}</h5>
-      <span class="small text-muted">${esc(r.diocesis)} · ${esc(r.referente)}</span>
+      <span class="small text-muted">${esc(r.diocesis)} · ${esc(r.referente)}${r.sigue ? ' · Sigue: ' + esc(r.sigue) : ''}</span>
       ${F.proyecto ? '<span class="badge text-bg-secondary align-self-center">Proyecto</span>' : ''}
       <div class="ms-auto d-flex flex-wrap gap-2">
         <button class="btn btn-sm btn-outline-secondary" onclick="informe()"><i class="bi bi-printer"></i> Informe de situación</button>

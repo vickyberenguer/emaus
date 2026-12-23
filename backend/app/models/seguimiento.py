@@ -155,6 +155,7 @@ class SegProyecto(Base):
     diocesis_id = Column(Integer, nullable=False, index=True)
     nombre = Column(String(200), nullable=False)
     referente_id = Column(Integer)
+    admin_id = Column(Integer)  # quién lo sigue desde coordinación (opcional)
     priorizaciones = Column(String(100))  # ids separados por coma
     responsable_local = Column(String(200))
     inicio = Column(Date)

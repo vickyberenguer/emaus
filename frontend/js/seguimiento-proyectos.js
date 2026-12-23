@@ -5,7 +5,7 @@ let proyectoEditado = null;
 function filaProyecto(f) {
   return `<tr class="fila" data-proy="${f.id}">
     <td title="${esc(f.motivos.join(' · '))}"><span class="dot ${f.semaforo}"></span><b>${esc(f.nombre)}</b>${f.alertas ? ` <span class="text-danger"><i class="bi bi-exclamation-triangle-fill"></i> ${f.alertas}</span>` : ''}<span class="d-block small text-muted ms-3">${esc(f.diocesis)}</span></td>
-    <td class="small">${esc(f.referente)}</td>
+    <td class="small">${esc(f.referente)}${f.sigue ? `<span class="d-block text-muted">Sigue: ${esc(f.sigue)}</span>` : ''}</td>
     <td class="small">${f.priorizaciones.map((p) => `<span class="badge text-bg-light border me-1">${esc(p)}</span>`).join('') || '—'}</td>
     <td class="small text-nowrap">${esc(f.estado)}</td>
     <td>${hace(f.ultima_actividad)}</td>
@@ -15,7 +15,7 @@ function filaProyecto(f) {
 
 function pintarProyectos() {
   const t = $('p-filtro').value.toLowerCase();
-  const filas = PROY.filter((f) => `${f.nombre} ${f.diocesis} ${f.referente} ${f.priorizaciones.join(' ')}`.toLowerCase().includes(t));
+  const filas = PROY.filter((f) => `${f.nombre} ${f.diocesis} ${f.referente} ${f.sigue || ''} ${f.priorizaciones.join(' ')}`.toLowerCase().includes(t));
   $('pr-filas').innerHTML = filas.map(filaProyecto).join('') || `<tr><td colspan="7">${vacio('Todavía no hay proyectos.')}</td></tr>`;
   const dios = [...new Set([...PANEL, ...PROY].map((f) => f.diocesis))].sort();
   $('p-diocesis').innerHTML = '<option value="">Informe de diócesis…</option>' + dios.map((d) => `<option>${esc(d)}</option>`).join('');
@@ -40,7 +40,7 @@ const contenidoHitos = () => `<div class="card border-0 shadow-sm p-2">
 
 function contenidoDatos() {
   const d = FICHA.datos;
-  const filas = [['Diócesis', FICHA.resumen.diocesis], ['Referente', FICHA.resumen.referente], ['Priorizaciones', FICHA.resumen.priorizaciones.join(', ')],
+  const filas = [['Diócesis', FICHA.resumen.diocesis], ['Referente', FICHA.resumen.referente], ['Sigue desde coordinación', FICHA.resumen.sigue], ['Priorizaciones', FICHA.resumen.priorizaciones.join(', ')],
     ['Estado', d.estado], ['Responsable local', d.responsable_local], ['Inicio', d.inicio && fecha(d.inicio)], ['Fin', d.fin && fecha(d.fin)],
     ['Presupuesto', d.presupuesto], ['Participantes', d.participantes]];
   return `<div class="card border-0 shadow-sm p-2">${tabla(['Dato', ''], filas.map(([k, v]) => `<tr><td class="text-muted">${k}</td><td>${esc(v || '—')}</td></tr>`), '')}
@@ -55,9 +55,10 @@ function editarProyecto(actual) {
   $('pj-error').classList.add('hidden');
   $('pj-diocesis').innerHTML = OPC.diocesis.map((x) => `<option value="${x.id}">${esc(x.nombre)}</option>`).join('');
   $('pj-referente').innerHTML = '<option value="">Sin referente</option>' + OPC.referentes_todos.map((x) => `<option value="${x.id}">${esc(x.nombre)}</option>`).join('');
+  $('pj-admin').innerHTML = '<option value="">Nadie en particular</option>' + OPC.admins.map((x) => `<option value="${x.id}">${esc(x.nombre)}</option>`).join('');
   $('pj-estado').innerHTML = opciones(ESTADOS_PROY);
   pintarPriorizaciones(d.priorizaciones || []);
-  const campos = { nombre: 'nombre', diocesis: 'diocesis_id', referente: 'referente_id', local: 'responsable_local', inicio: 'inicio', fin: 'fin', presupuesto: 'presupuesto', participantes: 'participantes', descripcion: 'descripcion' };
+  const campos = { nombre: 'nombre', diocesis: 'diocesis_id', referente: 'referente_id', admin: 'admin_id', local: 'responsable_local', inicio: 'inicio', fin: 'fin', presupuesto: 'presupuesto', participantes: 'participantes', descripcion: 'descripcion' };
   Object.entries(campos).forEach(([id, k]) => { if (d[k] !== undefined && d[k] !== null) $('pj-' + id).value = d[k]; });
   $('pj-estado').value = d.estado || 'en curso';
   modal('modal-proy').show();
@@ -74,6 +75,7 @@ async function guardarProyecto(e) {
   try {
     const datos = {
       nombre: $('pj-nombre').value, diocesis_id: Number($('pj-diocesis').value), referente_id: Number($('pj-referente').value) || null,
+      admin_id: Number($('pj-admin').value) || null,
       priorizaciones: prioMarcadas(), responsable_local: v('local'), inicio: v('inicio'), fin: v('fin'), estado: $('pj-estado').value,
       presupuesto: v('presupuesto'), participantes: v('participantes') === null ? null : Number(v('participantes')), descripcion: v('descripcion'),
     };
@@ -114,7 +116,7 @@ async function agregarPriorizacion() {
 function informeDiocesis(dio) {
   const bloque = (titulo, filas, campo) => (filas.length ? `<h6 class="mt-3">${titulo}</h6>${filas.map((f) => {
     const abiertos = MSGS.filter((m) => m.tipo !== 'novedad' && m.destinos.some((d) => d[campo] === f.id && !d.cumplido));
-    return `<div class="mb-2"><span class="dot ${f.semaforo}"></span><b>${esc(f.nombre)}</b> · ${esc(f.referente)}
+    return `<div class="mb-2"><span class="dot ${f.semaforo}"></span><b>${esc(f.nombre)}</b> · ${esc(f.referente)}${f.sigue ? ' · Sigue: ' + esc(f.sigue) : ''}
       <div class="ms-3 small">${esc(f.motivos.join(' · ') || 'Sin observaciones')}<br>Última actividad: ${fecha(f.ultima_actividad)} · Última novedad: ${fecha(f.ultima_novedad)}
       ${abiertos.length ? `<ul class="mb-0">${abiertos.map((m) => `<li>${TIPOS[m.tipo][0]}: ${esc(m.titulo)}${m.vence ? ' — vence ' + fecha(m.vence) : ''}</li>`).join('')}</ul>` : ''}</div></div>`;
   }).join('')}` : '');

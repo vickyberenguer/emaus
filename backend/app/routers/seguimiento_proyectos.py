@@ -51,11 +51,13 @@ def resumen_proyectos(db: Session, ctx: Contexto, ids: set[int]) -> list[dict]:
             color, motivos = "gris", [f"Proyecto {p.estado}"]
         else:
             color, motivos = semaforo((ref - ult_act).days if ult_act else None,
-                                      (ref - ult_nov).days if ult_nov else None, vencidas, alcance)
+                                      (ref - ult_nov).days if ult_nov else None, vencidas, alcance,
+                                      espera_novedades=bool(p.referente_id))  # sin referente, nadie las manda
         proximo = next((h for h in abiertos if h.fecha), abiertos[0] if abiertos else None)
         filas.append({
             "id": pid, "nombre": p.nombre, "diocesis": diocesis.get(p.diocesis_id, "—"),
             "referente": nombre(referente) if referente else "Sin referente",
+            "sigue": nombre(ctx.usuarios[p.admin_id]) if p.admin_id in ctx.usuarios else None,
             "priorizaciones": [priorizaciones[int(i)] for i in (p.priorizaciones or "").split(",")
                                if i and int(i) in priorizaciones],
             "estado": p.estado, "semaforo": color, "motivos": motivos,
@@ -82,6 +84,7 @@ def ficha(proyecto_id: int, db: Session = Depends(get_db), u: Usuario = Depends(
         "resumen": resumen_proyectos(db, ctx, {proyecto_id})[0],
         "datos": {
             "diocesis_id": p.diocesis_id, "nombre": p.nombre, "referente_id": p.referente_id,
+            "admin_id": p.admin_id,
             "priorizaciones": [int(i) for i in (p.priorizaciones or "").split(",") if i],
             "responsable_local": p.responsable_local, "inicio": p.inicio, "fin": p.fin,
             "estado": p.estado, "presupuesto": p.presupuesto, "participantes": p.participantes,
@@ -101,6 +104,7 @@ class ProyectoIn(BaseModel):
     nombre: str
     diocesis_id: int
     referente_id: int | None = None
+    admin_id: int | None = None
     priorizaciones: list[int] = []
     responsable_local: str | None = None
     inicio: date | None = None
@@ -120,10 +124,14 @@ def datos_proyecto(db: Session, body: ProyectoIn) -> dict:
         r = db.get(Usuario, body.referente_id)
         if not r or rol_de(r) != "responsable":
             raise HTTPException(400, "El referente no es válido")
+    if body.admin_id:
+        a = db.get(Usuario, body.admin_id)
+        if not a or not a.activo or rol_de(a) != "admin":
+            raise HTTPException(400, "Quien lo sigue desde coordinación tiene que ser admin")
     validas = {x.id for x in db.query(SegPriorizacion)}
     return {
         "nombre": texto(body.nombre, 200, "el nombre"), "diocesis_id": body.diocesis_id,
-        "referente_id": body.referente_id,
+        "referente_id": body.referente_id, "admin_id": body.admin_id,
         "priorizaciones": ",".join(str(i) for i in body.priorizaciones if i in validas),
         "responsable_local": texto(body.responsable_local, 200), "inicio": body.inicio, "fin": body.fin,
         "estado": body.estado, "presupuesto": texto(body.presupuesto, 100),

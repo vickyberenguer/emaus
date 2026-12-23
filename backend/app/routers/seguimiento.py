@@ -151,7 +151,9 @@ class Contexto:
         self.proyectos = {p.id: p for p in db.query(SegProyecto)}
         es_referente = rol_de(user) == "responsable"
         self.mios = mis_emaus_ids(db, user) if es_referente else set()
-        self.mis_proyectos = mis_proyectos_ids(db, user) if es_referente else set()
+        # un referente: sus proyectos; un admin: los que eligió seguir
+        self.mis_proyectos = (mis_proyectos_ids(db, user) if es_referente else
+                              {p.id for p in self.proyectos.values() if p.activo and p.admin_id == user.id})
         self.destinos = defaultdict(list)
         for d in db.query(SegDestino).order_by(SegDestino.id):
             self.destinos[d.mensaje_id].append(d)
@@ -187,7 +189,8 @@ class Contexto:
                 candidatos = [self.usuarios.get(d.usuario_id)]
             elif d.proyecto_id:
                 proyecto = self.proyectos.get(d.proyecto_id)
-                candidatos = [self.usuarios.get(proyecto.referente_id)] if proyecto else []
+                candidatos = ([self.usuarios.get(i) for i in (proyecto.referente_id, proyecto.admin_id)]
+                              if proyecto else [])
             else:
                 candidatos = self.referentes.get(d.emaus_id, [])
             for u in candidatos:
@@ -296,7 +299,7 @@ def cargar_acciones(db: Session, ref: date):
     return acciones, estados
 
 
-def semaforo(dias_act, dias_nov, vencidas: int, alcance) -> tuple[str, list[str]]:
+def semaforo(dias_act, dias_nov, vencidas: int, alcance, espera_novedades: bool = True) -> tuple[str, list[str]]:
     rojo, amarillo = [], []
     if dias_act is None and not vencidas and alcance is None:
         return "gris", ["Sin registros todavía"]
@@ -304,7 +307,7 @@ def semaforo(dias_act, dias_nov, vencidas: int, alcance) -> tuple[str, list[str]
         rojo.append(f"{dias_act} días sin actividad")
     elif dias_act is not None and dias_act > 30:
         amarillo.append(f"{dias_act} días sin actividad")
-    if dias_act is not None and (dias_nov is None or dias_nov > 30):
+    if espera_novedades and dias_act is not None and (dias_nov is None or dias_nov > 30):
         amarillo.append("Sin novedades hace más de 30 días")
     if vencidas >= 2:
         rojo.append(f"{vencidas} tareas o acciones vencidas")
@@ -450,6 +453,7 @@ def opciones(db: Session = Depends(get_db), u: Usuario = Depends(usuario_seg)):
                    if rol_de(x) in ("admin", "btu") and x.id != u.id],
         "referentes": [{"id": x.id, "nombre": nombre(x)} for x in activos
                        if rol_de(x) == "responsable" and x.id in con_emaus],
+        "admins": [{"id": x.id, "nombre": nombre(x)} for x in activos if rol_de(x) == "admin"],
         "referentes_todos": [{"id": x.id, "nombre": nombre(x)} for x in activos if rol_de(x) == "responsable"],
         "tipos_actividad": TIPOS_ACTIVIDAD, "roles_contacto": ROLES_CONTACTO, "temas": TEMAS,
     }
