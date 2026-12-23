@@ -1,0 +1,459 @@
+// Si llegan desde el link de un aviso sin haber ingresado, el login los trae de vuelta acá
+if (!session.token()) sessionStorage.setItem('volver', location.pathname + location.hash);
+session.requireRol(['admin', 'responsable', 'btu']);
+session.pintarNavbar('Seguimiento');
+
+const MESES = ['', 'enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
+const TIPOS = {
+  tarea:   ['Tarea', 'check2-square', 'primary', 'Hay que hacer algo. Se cierra cuando se marca hecha.'],
+  alerta:  ['Alerta', 'exclamation-triangle', 'danger', 'Hay que prestar atención. Cada Emaús o persona resuelve su parte.'],
+  novedad: ['Novedad', 'flag', 'secondary', 'Informar y dejar registrado.'],
+};
+const TABS = [['seg', 'Seguimiento'], ['msg', 'Tareas, alertas y novedades'], ['acc', 'Acciones del mes'], ['met', 'Metas'],
+  ['con', 'Contactos'], ['ee', 'Espacios Educativos'], ['btu', 'BTU'], ['est', 'Establecimientos'], ['tal', 'Talleres'], ['pi', 'Pastoral PI']];
+
+let OPC = null, PANEL = [], MSGS = [], FICHA = null, filtroKpi = null, banTab = null, tabFicha = 'seg', contactoId = null;
+const abiertos = new Set();
+
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const fecha = (s) => (s ? `${s.slice(8, 10)}/${s.slice(5, 7)}/${s.slice(0, 4)}` : '—');
+const hoyISO = () => { const d = new Date(); return new Date(d - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10); };
+const hace = (s) => {
+  if (!s) return '<span class="text-muted">Sin registros</span>';
+  const d = Math.round((new Date(hoyISO()) - new Date(s)) / 86400000);
+  const t = d <= 0 ? 'hoy' : d === 1 ? 'ayer' : `hace ${d} días`;
+  return `<span class="${d > 45 ? 'text-danger fw-semibold' : ''}">${t}</span>`;
+};
+const admin = () => OPC.yo.rol === 'admin';
+const modal = (id) => bootstrap.Modal.getOrCreateInstance($(id));
+const opciones = (lista) => lista.map((x) => `<option>${esc(x)}</option>`).join('');
+const vacio = (t) => `<div class="text-muted small p-2">${t}</div>`;
+const tabla = (cab, filas, sinDatos) => (filas.length
+  ? `<div class="table-responsive"><table class="table table-sm align-middle mb-0"><thead><tr class="small text-muted">${cab.map((c) => `<th>${c}</th>`).join('')}</tr></thead><tbody>${filas.join('')}</tbody></table></div>`
+  : vacio(sinDatos));
+
+function mostrarError(e) {
+  $('error').textContent = e.message || e;
+  $('error').classList.remove('hidden');
+  window.scrollTo({ top: 0, behavior: 'smooth' });
+}
+async function intentar(f) {
+  $('error').classList.add('hidden');
+  try { await f(); } catch (e) { mostrarError(e); }
+}
+
+function ver(vista) {
+  ['panel', 'ficha', 'bandeja', 'acciones'].forEach((v) => $('vista-' + v).classList.toggle('hidden', v !== vista));
+  window.scrollTo(0, 0);
+}
+const vistaActual = () => ['panel', 'ficha', 'bandeja', 'acciones'].find((v) => !$('vista-' + v).classList.contains('hidden'));
+
+// Vuelve a pedir los datos de lo que se está viendo
+async function refrescar() {
+  const esBtu = OPC.yo.rol === 'btu';
+  [PANEL, MSGS] = await Promise.all([esBtu ? [] : api.get('/seguimiento/panel'), api.get('/seguimiento/mensajes')]);
+  pintarPanel();
+  pintarBandeja();
+  if (vistaActual() === 'ficha' && FICHA) { FICHA = await api.get(`/seguimiento/emaus/${FICHA.resumen.id}`); pintarFicha(); }
+}
+
+// ================= Panel =================
+const KPIS = [
+  ['todos', 'Emaúses', () => true],
+  ['act', 'Sin actividad +30 días', (f) => !f.ultima_actividad || (new Date(hoyISO()) - new Date(f.ultima_actividad)) / 86400000 > 30],
+  ['venc', 'Con tareas o acciones vencidas', (f) => f.tareas_vencidas + f.acciones_vencidas > 0],
+  ['ale', 'Con alertas abiertas', (f) => f.alertas > 0],
+  ['alc', 'Por debajo del alcance', (f) => f.alcance !== null && f.alcance < 80],
+];
+
+function filasVisibles() {
+  const t = $('p-filtro').value.toLowerCase();
+  const k = KPIS.find((x) => x[0] === filtroKpi);
+  return PANEL.filter((f) => (!k || k[2](f)) && `${f.nombre} ${f.diocesis} ${f.referente}`.toLowerCase().includes(t));
+}
+
+function pintarPanel() {
+  $('p-cuenta').textContent = `${PANEL.length} en total`;
+  $('p-kpis').innerHTML = KPIS.map(([id, t, f]) => `<div class="col-6 col-md"><div class="card border-0 shadow-sm p-2 kpi h-100 ${filtroKpi === id ? 'active' : ''}" data-kpi="${id}"><b>${PANEL.filter(f).length}</b><div class="small text-muted">${t}</div></div></div>`).join('');
+  $('filas').innerHTML = filasVisibles().map((f) => `
+    <tr class="fila" data-emaus="${f.id}">
+      <td class="text-nowrap" title="${esc(f.motivos.join(' · '))}"><span class="dot ${f.semaforo}"></span><b>${esc(f.nombre)}</b>${f.alertas ? ` <span class="text-danger"><i class="bi bi-exclamation-triangle-fill"></i> ${f.alertas}</span>` : ''}<span class="d-block small text-muted ms-3">${esc(f.diocesis)}</span></td>
+      <td class="small">${esc(f.referente)}</td>
+      <td>${hace(f.ultima_actividad)}</td>
+      <td>${hace(f.ultima_novedad)}</td>
+      <td class="text-nowrap">${f.tareas_abiertas} abiertas${f.tareas_vencidas ? ` <span class="badge text-bg-danger">${f.tareas_vencidas} venc.</span>` : ''}</td>
+      <td class="text-nowrap">${f.acciones_total ? `${f.acciones_hechas} de ${f.acciones_total}` : '—'}${f.acciones_vencidas ? ` <span class="badge text-bg-danger">${f.acciones_vencidas} venc.</span>` : ''}</td>
+      <td class="text-nowrap">${f.ee_total === null ? '<span class="text-muted">Sin datos</span>' : `${f.ee_completos} de ${f.ee_total}`}</td>
+      <td class="text-nowrap">${f.becas}${f.certificados_pendientes ? ` <span class="badge text-bg-warning">${f.certificados_pendientes} cert.</span>` : ''}</td>
+      <td class="text-nowrap">${f.metas_total ? `${f.metas_cumplidas} de ${f.metas_total}` : '<span class="text-muted">Sin metas</span>'}</td>
+      <td class="small">${esc(f.proximo_paso || '—')}</td>
+    </tr>`).join('') || `<tr><td colspan="10">${vacio('No hay Emaúses para mostrar.')}</td></tr>`;
+}
+
+function exportar() {
+  const filas = filasVisibles().map((f) => ({
+    'Diócesis': f.diocesis, 'Emaús': f.nombre, 'Referente': f.referente, 'Semáforo': f.semaforo, 'Motivos': f.motivos.join(' · '),
+    'Última actividad': fecha(f.ultima_actividad), 'Última novedad': fecha(f.ultima_novedad), 'Tareas abiertas': f.tareas_abiertas,
+    'Tareas vencidas': f.tareas_vencidas, 'Alertas abiertas': f.alertas, 'EE completos': f.ee_completos, 'EE total': f.ee_total,
+    'Becas BTU': f.becas, 'Metas cumplidas': f.metas_cumplidas, 'Metas': f.metas_total, 'Próximo paso': f.proximo_paso || '',
+  }));
+  const libro = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(libro, XLSX.utils.json_to_sheet(filas), 'Seguimiento');
+  XLSX.writeFile(libro, `seguimiento_${hoyISO()}.xlsx`);
+}
+
+// ================= Ficha =================
+async function abrirFicha(id) {
+  await intentar(async () => {
+    FICHA = await api.get(`/seguimiento/emaus/${id}`);
+    tabFicha = 'seg';
+    pintarFicha();
+    ver('ficha');
+  });
+}
+
+function pintarFicha() {
+  const F = FICHA, r = F.resumen;
+  const abiertas = F.mensajes.filter((m) => m.tipo === 'alerta' && m.destinos.some((d) => d.emaus_id === r.id && !d.cumplido));
+  const kpi = (v, t) => `<div class="col-6 col-md"><div class="card border-0 shadow-sm p-2 text-center h-100"><b>${v}</b><div class="small text-muted">${t}</div></div></div>`;
+  const contenido = {
+    seg: () => (F.actividades.map((a) => `<div class="card border-0 shadow-sm p-2 mb-2"><div class="d-flex gap-2"><div><b>${esc(a.tipo)}</b> <span class="small text-muted">· ${fecha(a.fecha)}${a.con_quien ? ' · con ' + esc(a.con_quien) : ''} · ${esc(a.de)}</span></div>${a.puede_borrar ? `<button class="btn btn-sm btn-link text-danger ms-auto p-0" data-borrar="actividades/${a.id}" title="Borrar"><i class="bi bi-trash"></i></button>` : ''}</div><div class="pre">${esc(a.temas)}</div></div>`).join('') || vacio('Todavía no hay actividades registradas.')),
+    msg: () => (F.mensajes.map(tarjetaMsg).join('') || vacio('No hay tareas, alertas ni novedades.')),
+    acc: () => `<div class="card border-0 shadow-sm p-2">${tabla(['Mes', 'Acción', 'Estado'], F.acciones.map((a) => `<tr><td class="text-capitalize">${MESES[a.mes]}</td><td>${esc(a.texto)}${a.vencida ? ' <span class="badge text-bg-danger">Vencida</span>' : ''}</td><td class="text-nowrap">${[['hecha', 'Hecha', 'success'], ['no_aplica', 'No aplica', 'secondary']].map(([v, t, c]) => `<button class="btn btn-sm btn-${a.estado === v ? '' : 'outline-'}${c} me-1" data-accion="${a.accion_id}" data-mes="${a.mes}" data-anio="${a.anio}" data-estado="${a.estado === v ? '' : v}">${t}</button>`).join('')}</td></tr>`), 'No hay acciones cargadas para este semestre.')}</div>`,
+    met: () => `<div class="card border-0 shadow-sm p-2"><form class="input-group input-group-sm mb-2" id="form-meta"><input class="form-control" id="m-texto" maxlength="2000" placeholder="Nueva meta del semestre" required><button class="btn btn-primary">Agregar</button></form>${tabla(['Semestre', 'Meta', 'Cumplida', ''], F.metas.map((m) => `<tr><td class="text-nowrap">${m.semestre}º ${m.anio}</td><td class="pre">${esc(m.texto)}</td><td><select class="form-select form-select-sm w-auto" data-meta="${m.id}">${[['', 'Sin evaluar'], ['si', 'Sí'], ['no', 'No']].map(([v, t]) => `<option value="${v}" ${(m.cumplida === null ? '' : m.cumplida ? 'si' : 'no') === v ? 'selected' : ''}>${t}</option>`).join('')}</select></td><td>${admin() ? `<button class="btn btn-sm btn-link text-danger p-0" data-borrar="metas/${m.id}" title="Borrar"><i class="bi bi-trash"></i></button>` : ''}</td></tr>`), 'Sin metas cargadas.')}</div>`,
+    con: () => `<div class="card border-0 shadow-sm p-2"><div><button class="btn btn-sm btn-outline-primary mb-2" onclick="editarContacto()"><i class="bi bi-person-plus"></i> Agregar persona</button></div>${tabla(['Nombre', 'Rol', 'Teléfono', 'Mail', ''], F.contactos.map((c) => `<tr><td>${esc(c.nombre)}</td><td>${esc(c.rol)}</td><td class="text-nowrap">${esc(c.telefono || '—')}</td><td>${esc(c.mail || '—')}</td><td class="text-nowrap"><button class="btn btn-sm btn-link p-0 me-2" onclick="editarContacto(${c.id})" title="Editar"><i class="bi bi-pencil"></i></button><button class="btn btn-sm btn-link text-danger p-0" data-borrar="contactos/${c.id}" title="Quitar"><i class="bi bi-trash"></i></button></td></tr>`), 'Todavía no hay personas cargadas.')}</div>`,
+    ee: () => `<div class="card border-0 shadow-sm p-2">${tabla(['Espacio Educativo', 'Dirección', 'Asistentes', 'Ubicación'], F.espacios.map((e) => `<tr><td>${esc(e.nombre)}</td><td>${esc(e.direccion || '—')}</td><td>${e.asistentes ?? '—'}</td><td>${/^https?:\/\//.test(e.ubicacion || '') ? `<a href="${esc(e.ubicacion)}" target="_blank" rel="noopener">Ver mapa</a>` : '—'}</td></tr>`), 'Sin Espacios Educativos activos.')}</div>`,
+    btu: () => `<div class="card border-0 shadow-sm p-2">${tabla(['Becado', 'Carrera', 'Espacio Educativo', 'Beca', 'Certificado'], F.becas.map((b) => `<tr><td>${esc(b.nombre)}</td><td>${esc(b.carrera || '—')}</td><td>${esc(b.espacio || '—')}</td><td>${esc(b.estado)}</td><td>${esc(b.certificado)}</td></tr>`), 'Sin becas cargadas este año.')}</div>`,
+    est: () => `<div class="card border-0 shadow-sm p-2">${tabla(['Establecimiento', 'Localidad'], F.establecimientos.map((e) => `<tr><td>${esc(e.nombre)}</td><td>${esc(e.localidad || '—')}</td></tr>`), 'Sin establecimientos en el último relevamiento.')}</div>`,
+    tal: () => `<div class="card border-0 shadow-sm p-2">${tabla(['Eje', 'Temática', 'Participantes'], F.talleres.map((t) => `<tr><td>${esc(t.eje)}</td><td>${esc(t.tematica)}</td><td>${t.participantes ?? '—'}</td></tr>`), 'Sin talleres en el último relevamiento.')}</div>`,
+    pi: () => `<div class="card border-0 shadow-sm p-2">${F.pastoral ? tabla(['Dato', 'Cantidad'], Object.entries(F.pastoral).map(([k, v]) => `<tr><td>${k}</td><td>${v ?? '—'}</td></tr>`), '') : vacio('Sin datos de Pastoral PI en el último relevamiento.')}</div>`,
+  };
+  const delRelevamiento = ['ee', 'est', 'tal', 'pi'].includes(tabFicha) && F.relevamiento
+    ? `<div class="alert alert-light border small py-2 mb-2"><i class="bi bi-eye"></i> Solo consulta. Relevamiento del ${esc(F.relevamiento.periodo)}.</div>` : '';
+  $('vista-ficha').innerHTML = `
+    <div class="d-flex flex-wrap gap-2 align-items-center mb-2">
+      <button class="btn btn-sm btn-outline-secondary" data-ver="panel"><i class="bi bi-arrow-left"></i> Emaúses</button>
+      <h5 class="mb-0"><span class="dot ${r.semaforo}"></span>${esc(r.nombre)}</h5>
+      <span class="small text-muted">${esc(r.diocesis)} · ${esc(r.referente)}</span>
+      <div class="ms-auto d-flex flex-wrap gap-2">
+        <button class="btn btn-sm btn-outline-secondary" onclick="informe()"><i class="bi bi-printer"></i> Informe de situación</button>
+        <button class="btn btn-sm btn-primary" onclick="nuevaActividad(${r.id})"><i class="bi bi-plus-lg"></i> Registrar actividad</button>
+        <button class="btn btn-sm btn-primary" onclick="nuevoMensaje(${r.id})"><i class="bi bi-send"></i> Nuevo</button>
+      </div>
+    </div>
+    ${r.motivos.length ? `<div class="small text-muted mb-2">${esc(r.motivos.join(' · '))}</div>` : ''}
+    <div class="row g-2 mb-3">
+      ${kpi(hace(r.ultima_actividad), 'Última actividad')}${kpi(r.tareas_abiertas, 'Tareas abiertas')}
+      ${kpi(r.acciones_total ? `${r.acciones_hechas} de ${r.acciones_total}` : '—', 'Acciones del mes')}
+      ${kpi(r.ee_total === null ? '—' : `${r.ee_completos} de ${r.ee_total}`, 'EE con datos completos')}
+      ${kpi(r.alcance === null ? '—' : r.alcance + '%', 'Alcance (metas)')}${kpi(r.becas, 'Becas BTU activas')}
+    </div>
+    ${abiertas.map((m) => `<div class="alert alert-danger py-2 mb-2 d-flex flex-wrap gap-2 align-items-center"><i class="bi bi-exclamation-triangle-fill"></i><b>${esc(m.titulo)}</b><span class="small">· ${esc(m.de)}</span><span class="ms-auto d-flex gap-2">${m.destinos.filter((d) => d.emaus_id === r.id && d.puede_marcar && !d.cumplido).map((d) => `<button class="btn btn-sm btn-success" data-cumplido="${m.id}" data-destino="${d.id}" data-valor="1">Resuelta</button>`).join('')}<button class="btn btn-sm btn-outline-danger" data-ir="${m.id}">Ver y responder</button></span></div>`).join('')}
+    <ul class="nav nav-tabs mb-2">${TABS.map(([id, t]) => `<li class="nav-item"><a class="nav-link ${tabFicha === id ? 'active' : ''}" href="#" data-tab="${id}">${t}</a></li>`).join('')}</ul>
+    ${delRelevamiento}${contenido[tabFicha]()}`;
+}
+
+function informe() {
+  const F = FICHA, r = F.resumen;
+  const desde = new Date(); desde.setMonth(desde.getMonth() - 6);
+  const lista = (t, items, sin) => `<h6 class="mt-3">${t}</h6>${items.length ? `<ul>${items.map((x) => `<li>${x}</li>`).join('')}</ul>` : vacio(sin)}`;
+  const de = (tipo, hecho) => F.mensajes.filter((m) => m.tipo === tipo && m.destinos.some((d) => d.emaus_id === r.id && (hecho === undefined || d.cumplido === hecho)));
+  const sem = hoyISO().slice(5, 7) <= '06' ? '1' : '2';
+  $('informe').innerHTML = `
+    <h4>Informe de situación · ${esc(r.nombre)}</h4>
+    <div>${esc(r.diocesis)} · Referente: ${esc(r.referente)} · ${fecha(hoyISO())}</div>
+    <div class="mt-2"><span class="dot ${r.semaforo}"></span>${esc(r.motivos.join(' · ') || 'Sin observaciones')}</div>
+    ${lista('Metas del semestre', F.metas.filter((m) => m.semestre === sem && String(m.anio) === hoyISO().slice(0, 4)).map((m) => `${esc(m.texto)} — ${m.cumplida === null ? 'sin evaluar' : m.cumplida ? 'cumplida' : 'no cumplida'}`), 'Sin metas.')}
+    ${lista('Alertas abiertas', de('alerta', false).map((m) => `${esc(m.titulo)} (${esc(m.de)})`), 'Sin alertas abiertas.')}
+    ${lista('Tareas pendientes', de('tarea', false).map((m) => `${esc(m.titulo)}${m.vence ? ' — vence ' + fecha(m.vence) : ''}`), 'Sin tareas pendientes.')}
+    ${lista('Tareas cumplidas', de('tarea', true).map((m) => esc(m.titulo)), 'Ninguna.')}
+    ${lista('Acciones del semestre', F.acciones.map((a) => `${MESES[a.mes]}: ${esc(a.texto)} — ${a.estado === 'hecha' ? 'hecha' : a.estado === 'no_aplica' ? 'no aplica' : a.vencida ? 'vencida' : 'pendiente'}`), 'Sin acciones.')}
+    ${lista('Novedades', de('novedad').map((m) => `${fecha(m.fecha)} · ${esc(m.titulo)}`), 'Sin novedades.')}
+    ${lista('Actividades de los últimos 6 meses', F.actividades.filter((a) => new Date(a.fecha) >= desde).map((a) => `${fecha(a.fecha)} · <b>${esc(a.tipo)}</b>: <span class="pre">${esc(a.temas)}</span>`), 'Sin actividades.')}
+    ${lista('Personas', F.contactos.map((c) => `${esc(c.nombre)} — ${esc(c.rol)}${c.telefono ? ' · ' + esc(c.telefono) : ''}`), 'Sin personas cargadas.')}`;
+  window.print();
+}
+
+// ================= Bandeja =================
+function tarjetaMsg(m) {
+  const [nombre, icono, color] = TIPOS[m.tipo];
+  const varias = m.destinos.length > 1;
+  const hecho = m.tipo === 'tarea' ? ['hecha', 'pendiente'] : ['resuelta', 'abierta'];
+  const avance = m.tipo === 'novedad' ? '' : `<span class="badge text-bg-${m.cerrada ? 'success' : m.tipo === 'alerta' ? 'danger' : 'light border'}">${varias ? `${m.cumplidos} de ${m.destinos.length} ${hecho[0]}s` : m.cerrada ? hecho[0] : hecho[1]}</span>`;
+  let marcas = '';
+  if (m.tipo !== 'novedad') {
+    marcas = `<div class="mb-2">${m.destinos.map((d) => `<label class="form-check d-block m-0 small"><input type="checkbox" class="form-check-input" data-cumplido="${m.id}" data-destino="${d.id}" ${d.cumplido ? 'checked' : ''} ${d.puede_marcar ? '' : 'disabled'}> ${esc(d.nombre)}${d.asignado ? ' · ' + esc(d.asignado) : ''} <span class="${d.cumplido ? 'text-success' : 'text-muted'}">— ${d.cumplido ? hecho[0] : hecho[1]}</span></label>`).join('')}</div>`;
+    if (varias && m.puede_borrar && !m.cerrada) marcas += `<button class="btn btn-sm btn-outline-success mb-2" data-cumplido="${m.id}" data-valor="1">Marcar todas como ${hecho[0]}s</button>`;
+  }
+  const enterados = m.personas && (m.es_mio || admin())
+    ? `<div class="small mb-2"><i class="bi bi-eye"></i> Enterados: ${m.enterados} de ${m.personas}${m.faltan.length ? ' · faltan ' + esc(m.faltan.join(', ')) : ''}</div>` : '';
+  const paraQuien = m.para === 'todos' ? `Todos los Emaúses (${m.destinos.length})` : m.para === 'referentes' ? `Todos los referentes (${m.destinos.length})`
+    : m.destinos.slice(0, 3).map((d) => d.nombre).join(', ') + (m.destinos.length > 3 ? ` y ${m.destinos.length - 3} más` : '');
+  return `<details class="card border-0 shadow-sm mb-2 msg ${m.sin_leer ? 'nuevo' : ''}" data-msg="${m.id}" ${abiertos.has(m.id) ? 'open' : ''}>
+    <summary class="p-3 d-flex flex-wrap gap-2 align-items-center">
+      <span class="badge text-bg-${color}"><i class="bi bi-${icono}"></i> ${nombre}</span><b>${esc(m.titulo)}</b>
+      ${m.urgente ? '<span class="badge text-bg-warning">Urgente</span>' : ''}${m.solo_nacional ? '<span class="badge text-bg-dark">Solo equipo nacional</span>' : ''}
+      ${m.sin_leer ? '<span class="badge text-bg-primary">Sin leer</span>' : ''}<span class="ms-auto">${avance}</span>
+      <span class="w-100 small text-muted">De ${esc(m.de)} · para ${esc(paraQuien)} · ${fecha(m.fecha)} · ${esc(m.tema)}${m.vence ? ' · vence ' + fecha(m.vence) : ''}${m.respuestas.length ? ` · <i class="bi bi-chat"></i> ${m.respuestas.length}` : ''}</span>
+    </summary>
+    <div class="px-3 pb-3 border-top pt-2">
+      ${m.detalle ? `<p class="pre mb-2">${esc(m.detalle)}</p>` : ''}${marcas}${enterados}
+      ${m.sin_leer && m.para_mi ? `<button class="btn btn-sm btn-primary mb-2" data-visto="${m.id}"><i class="bi bi-check-lg"></i> Enterado</button>` : ''}
+      ${m.respuestas.map((r) => `<div class="resp"><span class="small text-muted">${esc(r.de)} · ${fecha(r.fecha)}</span><div class="pre">${esc(r.texto)}</div></div>`).join('')}
+      <form class="input-group input-group-sm mt-2" data-responder="${m.id}"><input class="form-control" placeholder="Responder..." maxlength="4000" required><button class="btn btn-outline-primary">Responder</button></form>
+      ${m.puede_borrar ? `<button class="btn btn-sm btn-link text-danger px-0 mt-1" data-borrar="mensajes/${m.id}"><i class="bi bi-trash"></i> Borrar</button>` : ''}
+    </div>
+  </details>`;
+}
+
+function pintarBandeja() {
+  const tabs = [['mi', 'Para mí', (m) => m.para_mi], ['env', 'Enviados', (m) => m.es_mio],
+    ...(admin() ? [['todo', 'Todo el equipo', () => true]] : [])];
+  if (!banTab) banTab = admin() ? 'todo' : 'mi';
+  $('ban-n').textContent = MSGS.filter((m) => m.sin_leer).length || '';
+  $('ban-tabs').innerHTML = tabs.map(([id, t]) => `<li class="nav-item"><a class="nav-link ${banTab === id ? 'active' : ''}" href="#" data-bantab="${id}">${t}</a></li>`).join('');
+  const tipo = $('ban-tipo').value;
+  const lista = MSGS.filter(tabs.find((t) => t[0] === banTab)[2]).filter((m) => !tipo || m.tipo === tipo)
+    .sort((a, b) => a.cerrada - b.cerrada || b.id - a.id);
+  $('ban-lista').innerHTML = lista.map(tarjetaMsg).join('') || vacio('No hay mensajes.');
+}
+
+function irMensaje(id) {
+  const m = MSGS.find((x) => x.id === id);
+  if (!m) return;
+  banTab = m.para_mi ? 'mi' : m.es_mio ? 'env' : 'todo';
+  $('ban-tipo').value = '';
+  abiertos.add(id);
+  pintarBandeja();
+  ver('bandeja');
+}
+
+// ================= Nuevo mensaje =================
+const tipoNuevo = () => document.querySelector('#n-tipos input:checked').value;
+const paraNuevo = () => document.querySelector('#n-para input:checked').value;
+const marcados = () => [...document.querySelectorAll('#n-lista input.dest:checked')].map((c) => Number(c.value));
+
+function nuevoMensaje(emausId) {
+  const rol = OPC.yo.rol;
+  $('form-msg').reset();
+  $('n-error').classList.add('hidden');
+  $('n-tarea').checked = true;
+  const paras = rol === 'admin'
+    ? [['todos', 'Todos los Emaúses'], ['algunos', 'Algunos Emaúses o diócesis'], ['referentes', 'Todos los referentes'], ['personas', 'Algunas personas']]
+    : [['algunos', rol === 'responsable' ? 'Mis Emaúses' : 'Emaúses o diócesis'], ['personas', rol === 'responsable' ? 'Equipo nacional' : 'Personas']];
+  const elegida = emausId || rol !== 'admin' ? 'algunos' : 'todos';
+  $('n-para').innerHTML = paras.map(([v, t]) => `<label class="form-check m-0"><input type="radio" class="form-check-input" name="n-para" value="${v}" ${v === elegida ? 'checked' : ''}> ${t}</label>`).join('');
+  $('n-tema').innerHTML = opciones(OPC.temas);
+  $('n-tema').value = 'Otro';
+  listaDestinos(emausId);
+  modal('modal-msg').show();
+}
+
+function listaDestinos(previo) {
+  const para = paraNuevo(), caja = $('n-lista');
+  const chk = (v, t, marcado) => `<label class="form-check d-block m-0"><input type="checkbox" class="form-check-input dest" value="${v}" ${marcado ? 'checked' : ''}> ${esc(t)}</label>`;
+  caja.classList.toggle('hidden', !['algunos', 'personas'].includes(para));
+  if (para === 'algunos') {
+    caja.innerHTML = [...new Set(OPC.emaus.map((e) => e.diocesis))].sort().map((dio) => `<div class="grupo mb-1"><label class="form-check d-block m-0 fw-semibold"><input type="checkbox" class="form-check-input todo-dio"> ${esc(dio)}</label><div class="ms-3">${OPC.emaus.filter((e) => e.diocesis === dio).map((e) => chk(e.id, e.nombre, e.id === previo)).join('')}</div></div>`).join('');
+  } else if (para === 'personas') {
+    const gente = OPC.yo.rol === 'responsable' ? OPC.equipo : [...OPC.equipo, ...OPC.referentes.filter((r) => r.id !== OPC.yo.id)];
+    caja.innerHTML = gente.map((p) => chk(p.id, p.nombre)).join('') || vacio('No hay personas.');
+  }
+  ajustarNuevo();
+}
+
+function ajustarNuevo() {
+  const tipo = tipoNuevo();
+  const unSolo = tipo === 'tarea' && paraNuevo() === 'algunos' && marcados().length === 1;
+  $('n-ayuda').textContent = TIPOS[tipo][3];
+  $('n-vence-caja').classList.toggle('hidden', tipo !== 'tarea');
+  $('n-asig-caja').classList.toggle('hidden', !unSolo);
+  $('n-solo-caja').classList.toggle('hidden', tipo === 'tarea' || OPC.yo.rol === 'responsable');
+  $('n-contactos').innerHTML = unSolo && FICHA && FICHA.resumen.id === marcados()[0]
+    ? FICHA.contactos.map((c) => `<option value="${esc(c.nombre + ' · ' + c.rol)}">`).join('') : '';
+}
+
+async function enviarMensaje(e) {
+  e.preventDefault();
+  const para = paraNuevo(), boton = e.submitter;
+  boton.disabled = true;
+  try {
+    const res = await api.post('/seguimiento/mensajes', {
+      tipo: tipoNuevo(), para, titulo: $('n-titulo').value, detalle: $('n-detalle').value, tema: $('n-tema').value,
+      vence: $('n-vence').value || null, urgente: $('n-urgente').checked, solo_nacional: $('n-solo').checked,
+      emaus_ids: para === 'algunos' ? marcados() : [], usuario_ids: para === 'personas' ? marcados() : [],
+      asignado: $('n-asig').value, por_mail: $('n-mail').checked,
+    });
+    modal('modal-msg').hide();
+    mostrarAviso(res.aviso);
+    await intentar(refrescar);
+  } catch (err) {
+    $('n-error').textContent = err.message;
+    $('n-error').classList.remove('hidden');
+  } finally {
+    boton.disabled = false;
+  }
+}
+
+function mostrarAviso(a) {
+  const conTel = a.personas.filter((p) => p.telefono), sinTel = a.personas.filter((p) => !p.telefono);
+  const mail = !a.mail_pedido ? 'No se pidió aviso por mail.'
+    : !a.mail_configurado ? 'El envío de mails todavía no está configurado.'
+      : `Mails enviados: ${a.mails_enviados} de ${a.personas.length}.`;
+  $('av-cuerpo').innerHTML = `
+    <div class="alert alert-success py-2 small">Guardado.</div>
+    ${a.abierto ? '' : '<div class="small text-muted mb-2">Vista de prueba: solo se avisa a administradores.</div>'}
+    <div class="small mb-2"><i class="bi bi-envelope"></i> ${mail}</div>
+    ${conTel.length ? `<div class="small mb-1">Avisar por WhatsApp:</div><div class="d-flex flex-wrap gap-2 mb-2">${conTel.map((p) => `<a class="btn btn-sm btn-success" target="_blank" rel="noopener" href="https://wa.me/${p.telefono}?text=${encodeURIComponent(a.texto)}"><i class="bi bi-whatsapp"></i> ${esc(p.nombre)}</a>`).join('')}</div>` : ''}
+    ${sinTel.length ? `<div class="small text-muted">Sin teléfono cargado: ${esc(sinTel.map((p) => p.nombre).join(', '))}.</div>` : ''}
+    ${a.personas.length ? '' : '<div class="small text-muted">No hay a quién avisar.</div>'}`;
+  modal('modal-aviso').show();
+}
+
+// ================= Actividades y contactos =================
+function nuevaActividad(emausId) {
+  $('form-act').reset();
+  $('a-error').classList.add('hidden');
+  $('a-emaus').innerHTML = OPC.emaus.map((e) => `<option value="${e.id}">${esc(e.nombre)}</option>`).join('');
+  if (emausId) $('a-emaus').value = emausId;
+  $('a-tipo').innerHTML = opciones(OPC.tipos_actividad);
+  $('a-fecha').value = hoyISO();
+  $('a-fecha').max = hoyISO();
+  modal('modal-act').show();
+}
+
+async function guardarActividad(e) {
+  e.preventDefault();
+  const boton = e.submitter;
+  boton.disabled = true;
+  try {
+    await api.post('/seguimiento/actividades', {
+      emaus_id: Number($('a-emaus').value), tipo: $('a-tipo').value, fecha: $('a-fecha').value, temas: $('a-temas').value,
+      con_quien: $('a-quien').value, proximo_paso: $('a-paso').value, vence: $('a-vence').value || null,
+    });
+    modal('modal-act').hide();
+    await intentar(refrescar);
+  } catch (err) {
+    $('a-error').textContent = err.message;
+    $('a-error').classList.remove('hidden');
+  } finally {
+    boton.disabled = false;
+  }
+}
+
+function editarContacto(id) {
+  const c = FICHA.contactos.find((x) => x.id === id);
+  contactoId = id || null;
+  $('form-con').reset();
+  $('c-roles').innerHTML = opciones(OPC.roles_contacto);
+  if (c) { $('c-nombre').value = c.nombre; $('c-rol').value = c.rol; $('c-tel').value = c.telefono || ''; $('c-mail').value = c.mail || ''; }
+  modal('modal-con').show();
+}
+
+async function guardarContacto(e) {
+  e.preventDefault();
+  const datos = { emaus_id: FICHA.resumen.id, nombre: $('c-nombre').value, rol: $('c-rol').value, telefono: $('c-tel').value, mail: $('c-mail').value };
+  await intentar(async () => {
+    if (contactoId) await api.put(`/seguimiento/contactos/${contactoId}`, datos);
+    else await api.post('/seguimiento/contactos', datos);
+    await refrescar();
+  });
+  modal('modal-con').hide();
+}
+
+// ================= Acciones mensuales (admin) =================
+async function cargarAcciones() {
+  const lista = await api.get('/seguimiento/acciones');
+  $('ac-lista').innerHTML = tabla(['Acción', 'Meses', ''], lista.map((a) => `<tr><td>${esc(a.texto)}</td><td class="small">${a.meses.length === 12 ? 'Todos los meses' : a.meses.map((m) => MESES[m]).join(', ')}</td><td><button class="btn btn-sm btn-link text-danger p-0" data-borrar="acciones/${a.id}" title="Quitar"><i class="bi bi-trash"></i></button></td></tr>`), 'Todavía no hay acciones cargadas.');
+}
+
+// ================= Eventos =================
+document.addEventListener('click', (e) => {
+  const t = e.target.closest('[data-ver],[data-kpi],[data-emaus],[data-tab],[data-bantab],[data-borrar],[data-visto],[data-ir],[data-accion],button[data-cumplido],summary');
+  if (!t) return;
+  const d = t.dataset;
+  if (t.tagName === 'SUMMARY') {
+    const id = Number(t.parentElement.dataset.msg);
+    if (t.parentElement.open) abiertos.delete(id); else abiertos.add(id);
+    return;
+  }
+  e.preventDefault();
+  if (d.ver) { ver(d.ver); if (d.ver === 'acciones') intentar(cargarAcciones); }
+  else if (d.kpi) { filtroKpi = d.kpi === 'todos' || filtroKpi === d.kpi ? null : d.kpi; pintarPanel(); }
+  else if (d.emaus) abrirFicha(Number(d.emaus));
+  else if (d.tab) { tabFicha = d.tab; pintarFicha(); }
+  else if (d.bantab) { banTab = d.bantab; pintarBandeja(); }
+  else if (d.ir) irMensaje(Number(d.ir));
+  else if (d.visto) intentar(async () => { await api.post(`/seguimiento/mensajes/${d.visto}/visto`); await refrescar(); });
+  else if (d.cumplido) intentar(async () => { await api.post(`/seguimiento/mensajes/${d.cumplido}/cumplido`, { valor: true, destino_id: d.destino ? Number(d.destino) : null }); await refrescar(); });
+  else if (d.accion) intentar(async () => {
+    await api.put(`/seguimiento/acciones/${d.accion}/estado`, { emaus_id: FICHA.resumen.id, anio: Number(d.anio), mes: Number(d.mes), estado: d.estado || null });
+    await refrescar();
+  });
+  else if (d.borrar && confirm('¿Borrar? No se puede deshacer.')) intentar(async () => {
+    await api.delete(`/seguimiento/${d.borrar}`);
+    if (d.borrar.startsWith('acciones/')) await cargarAcciones();
+    await refrescar();
+  });
+});
+
+document.addEventListener('change', (e) => {
+  const t = e.target;
+  if (t.matches('input[data-cumplido]')) intentar(async () => {
+    await api.post(`/seguimiento/mensajes/${t.dataset.cumplido}/cumplido`, { valor: t.checked, destino_id: Number(t.dataset.destino) });
+    await refrescar();
+  });
+  else if (t.dataset.meta) intentar(async () => {
+    await api.patch(`/seguimiento/metas/${t.dataset.meta}`, { cumplida: t.value ? t.value === 'si' : null });
+    await refrescar();
+  });
+  else if (t.name === 'n-para') listaDestinos();
+  else if (t.name === 'n-tipo') ajustarNuevo();
+  else if (t.closest('#n-lista')) {
+    if (t.classList.contains('todo-dio')) t.closest('.grupo').querySelectorAll('.dest').forEach((c) => { c.checked = t.checked; });
+    ajustarNuevo();
+  }
+});
+
+document.addEventListener('submit', (e) => {
+  const f = e.target;
+  if (f.id === 'form-msg') enviarMensaje(e);
+  else if (f.id === 'form-act') guardarActividad(e);
+  else if (f.id === 'form-con') guardarContacto(e);
+  else if (f.id === 'form-meta') {
+    e.preventDefault();
+    intentar(async () => { await api.post('/seguimiento/metas', { emaus_id: FICHA.resumen.id, texto: $('m-texto').value }); await refrescar(); });
+  } else if (f.id === 'form-accion') {
+    e.preventDefault();
+    intentar(async () => {
+      const meses = [...document.querySelectorAll('#ac-meses input:checked')].map((c) => Number(c.value));
+      await api.post('/seguimiento/acciones', { texto: $('ac-texto').value, meses });
+      f.reset();
+      await cargarAcciones();
+      await refrescar();
+    });
+  } else if (f.dataset.responder) {
+    e.preventDefault();
+    intentar(async () => { await api.post(`/seguimiento/mensajes/${f.dataset.responder}/respuestas`, { texto: f.querySelector('input').value }); await refrescar(); });
+  }
+});
+
+$('p-filtro').addEventListener('input', pintarPanel);
+$('ban-tipo').addEventListener('change', pintarBandeja);
+
+intentar(async () => {
+  const acceso = await api.get('/seguimiento/acceso');
+  if (!acceso.habilitado) { window.location.href = session.rol() === 'btu' ? '/pages/btu.html' : '/pages/control.html'; return; }
+  OPC = await api.get('/seguimiento/opciones');
+  $('aviso-prueba').classList.toggle('hidden', OPC.abierto);
+  document.querySelectorAll('.solo-admin').forEach((x) => x.classList.toggle('hidden', !admin()));
+  $('ac-meses').innerHTML = MESES.slice(1).map((m, i) => `<label class="form-check form-check-inline small text-capitalize"><input type="checkbox" class="form-check-input" value="${i + 1}"> ${m}</label>`).join('');
+  if (OPC.yo.rol === 'btu') {
+    document.querySelectorAll('.solo-panel').forEach((x) => x.classList.add('hidden'));
+    ver('bandeja');
+  }
+  await refrescar();
+  const enlace = location.hash.match(/^#mensaje-(\d+)$/);
+  if (enlace) irMensaje(Number(enlace[1]));
+});

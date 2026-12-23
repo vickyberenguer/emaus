@@ -90,6 +90,14 @@ const session = {
     if (linkAdmin && this.rol() !== 'admin') {
       linkAdmin.style.display = 'none';
     }
+    // Seguimiento: admin siempre; referentes y BTU cuando se habilite
+    const linkSeg = document.getElementById('link-seguimiento');
+    if (linkSeg) {
+      if (this.rol() === 'admin') linkSeg.style.display = '';
+      else if (['responsable', 'btu'].includes(this.rol())) {
+        api.get('/seguimiento/acceso').then((r) => { if (r.habilitado) linkSeg.style.display = ''; }).catch(() => {});
+      }
+    }
     // BTU: solo admin y rol btu. El rol btu solo ve BTU.
     const linkBtu = document.getElementById('link-btu');
     if (linkBtu && !['admin', 'btu'].includes(this.rol())) {

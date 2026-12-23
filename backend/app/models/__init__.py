@@ -37,3 +37,5 @@ from app.models.establecimiento import EstablecimientoEstado, EstablecimientoArt
 from app.models.padron_importacion import PadronImportacion
 from app.models.control import ControlRelevamiento, ControlValidacionDetalle, ControlAprobacion
 from app.models.btu import BtuPersona, BtuBeca, BtuPago, BtuCupo, BtuHistorial
+from app.models.seguimiento import (SegActividad, SegMensaje, SegDestino, SegRespuesta, SegVisto,
+    SegContacto, SegMeta, SegAccion, SegAccionEstado)

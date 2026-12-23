@@ -28,7 +28,15 @@ document.getElementById('login-form').addEventListener('submit', async (e) => {
       btu:          '/pages/btu.html',
     }[data.rol] || '/index.html';
 
-    window.location.href = destino;
+    // Referentes: entran directo a Seguimiento cuando esté habilitado
+    let inicio = destino;
+    if (data.rol === 'responsable') {
+      const acceso = await api.get('/seguimiento/acceso').catch(() => null);
+      if (acceso?.habilitado) inicio = '/pages/seguimiento.html';
+    }
+    const volver = sessionStorage.getItem('volver');
+    sessionStorage.removeItem('volver');
+    window.location.href = volver?.startsWith('/pages/seguimiento.html') ? volver : inicio;
 
   } catch (err) {
     errorMsg.textContent = err.message;

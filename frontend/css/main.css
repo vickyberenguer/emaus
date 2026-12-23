@@ -44,6 +44,9 @@ h1, h2, h3, h4, h5, h6 { font-weight: 600; letter-spacing: -.015em; }
 @media (max-width: 575.98px) {
   .navbar-logo-bg { padding: 3px 4px; }
   .navbar-logo-bg img { height: 22px !important; }
+  .navbar-module-switcher { flex-wrap: wrap; }
+  .navbar-module-switcher .module-btn { padding-left: 6px; padding-right: 6px; font-size: .75rem; }
+  .navbar-module-switcher .module-btn i { display: none; }
 }
 
 /* Selector de módulo en la navbar */
