@@ -36,7 +36,7 @@ document.getElementById('login-form').addEventListener('submit', async (e) => {
     }
     const volver = sessionStorage.getItem('volver');
     sessionStorage.removeItem('volver');
-    window.location.href = volver?.startsWith('/pages/seguimiento.html') ? volver : inicio;
+    window.location.href = volver?.startsWith('/pages/seguimiento') ? volver : inicio;
 
   } catch (err) {
     errorMsg.textContent = err.message;
