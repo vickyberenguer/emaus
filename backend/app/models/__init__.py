@@ -40,4 +40,5 @@ from app.models.btu import BtuPersona, BtuBeca, BtuPago, BtuCupo, BtuHistorial
 from app.models.seguimiento import (SegActividad, SegMensaje, SegDestino, SegRespuesta, SegVisto,
     SegContacto, SegMeta, SegAccion, SegAccionEstado)
 from app.models.seguimiento import (SegEEUbicacion, SegAsignacion, SegPriorizacion, SegProyecto, SegHito,
-                                    SegAdjunto, SegPush)
+                                    SegAdjunto, SegPush, SegAgenda, SegArticulacion, SegTaller,
+                                    SegAsistencia, SegCorreoEstado, SegPlanilla, SegCopia, SegMail)

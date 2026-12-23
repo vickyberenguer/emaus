@@ -24,6 +24,15 @@
     .resp { border-left:3px solid #dee2e6; padding-left:.6rem; margin-bottom:.4rem; }
     .lista-dest { max-height:11rem; overflow:auto; border:1px solid #dee2e6; border-radius:.4rem; padding:.5rem; }
     .pre { white-space:pre-line; }
+    .ag-semana, .ag-celdas { display:grid; grid-template-columns:repeat(7, minmax(0, 1fr)); gap:2px; }
+    .ag-semana { font-size:.75rem; color:#6c757d; text-align:center; }
+    .ag-dia { border:1px solid #dee2e6; background:#fff; border-radius:.35rem; min-height:6rem; padding:.2rem; text-align:left; display:flex; flex-direction:column; gap:2px; overflow:hidden; }
+    .ag-dia b { font-size:.8rem; } .ag-dia.hoy b { background:#1565c0; color:#fff; border-radius:1rem; padding:0 .4rem; align-self:flex-start; }
+    .ag-dia.elegido { outline:2px solid #1565c0; }
+    .ag-textos { display:flex; flex-direction:column; gap:1px; font-size:.72rem; min-width:0; }
+    .ag-textos span { border-left:3px solid; padding-left:3px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+    .ag-puntos { display:none; flex-wrap:wrap; gap:2px; } .ag-puntos i { width:.45rem; height:.45rem; border-radius:50%; }
+    @media (max-width: 767px) { .ag-dia { min-height:2.8rem; } .ag-textos { display:none; } .ag-puntos { display:flex; } }
     #informe { display:none; }
     @media print {
       nav.navbar, .contenido, .modal, .modal-backdrop { display:none !important; }
@@ -67,10 +76,13 @@
         <button class="btn btn-sm btn-outline-primary" data-ver="bandeja"><i class="bi bi-inbox"></i> Bandeja <span class="badge text-bg-danger" id="ban-n"></span></button>
         <button class="btn btn-sm btn-primary" onclick="nuevoMensaje()"><i class="bi bi-send"></i> Nuevo: tarea, alerta o novedad</button>
         <button class="btn btn-sm btn-primary" onclick="nuevaActividad()"><i class="bi bi-plus-lg"></i> Registrar actividad</button>
+        <button class="btn btn-sm btn-primary" onclick="programar()"><i class="bi bi-calendar-plus"></i> Programar reunión o visita</button>
+        <button class="btn btn-sm btn-outline-primary" onclick="abrirAgenda()"><i class="bi bi-calendar-week"></i> Agenda</button>
         <button class="btn btn-sm btn-outline-primary solo-admin" data-ver="acciones"><i class="bi bi-calendar3"></i> Acciones mensuales</button>
+        <button class="btn btn-sm btn-outline-primary solo-admin" onclick="abrirATL()"><i class="bi bi-person-badge"></i> Mails de ATL</button>
         <button class="btn btn-sm btn-outline-primary" onclick="exportar()"><i class="bi bi-file-earmark-excel"></i> Exportar</button>
         <select class="form-select form-select-sm w-auto" id="p-diocesis" aria-label="Informe de diócesis"></select>
-        <button class="btn btn-sm btn-outline-secondary" id="btn-avisos" onclick="activarAvisos()"><i class="bi bi-bell"></i> Activar avisos</button>
+        <button class="btn btn-sm btn-outline-secondary btn-avisos" id="btn-avisos" onclick="activarAvisos()"><i class="bi bi-bell"></i> Activar avisos</button>
       </div>
     </div>
     <div class="row g-2 mb-3" id="p-kpis"></div>
@@ -104,9 +116,31 @@
         <option value="">Todos los tipos</option><option value="tarea">Tareas</option><option value="alerta">Alertas</option><option value="novedad">Novedades</option>
       </select>
       <button class="btn btn-sm btn-primary" onclick="nuevoMensaje()"><i class="bi bi-send"></i> Nuevo</button>
+      <button class="btn btn-sm btn-outline-primary" onclick="abrirAgenda()"><i class="bi bi-calendar-week"></i> Agenda</button>
+      <button class="btn btn-sm btn-outline-secondary btn-avisos" onclick="activarAvisos()"><i class="bi bi-bell"></i> Activar avisos</button>
     </div>
     <ul class="nav nav-tabs mb-2" id="ban-tabs"></ul>
     <div id="ban-lista"></div>
+  </section>
+
+  <!-- AGENDA -->
+  <section id="vista-agenda" class="hidden">
+    <div class="d-flex flex-wrap gap-2 align-items-center mb-3">
+      <button class="btn btn-sm btn-outline-secondary" id="ag-volver" data-ver="panel"><i class="bi bi-arrow-left"></i> Volver</button>
+      <h5 class="mb-0">Agenda</h5>
+      <div class="btn-group btn-group-sm">
+        <button class="btn btn-outline-secondary" data-agpaso="-1" title="Mes anterior"><i class="bi bi-chevron-left"></i></button>
+        <button class="btn btn-outline-secondary" data-agpaso="0">Hoy</button>
+        <button class="btn btn-outline-secondary" data-agpaso="1" title="Mes siguiente"><i class="bi bi-chevron-right"></i></button>
+      </div>
+      <b id="ag-mes"></b>
+      <div class="btn-group btn-group-sm ms-auto"><button class="btn btn-outline-primary" data-agvista="mes">Mes</button><button class="btn btn-outline-primary" data-agvista="lista">Lista</button></div>
+      <button class="btn btn-sm btn-primary" onclick="programar()"><i class="bi bi-calendar-plus"></i> Programar</button>
+    </div>
+    <div class="d-flex flex-wrap gap-2 align-items-center mb-2" id="ag-filtros"></div>
+    <div class="card border-0 shadow-sm p-2 mb-2" id="ag-grilla"></div>
+    <div id="ag-acciones"></div>
+    <div id="ag-lista"></div>
   </section>
 
   <!-- ACCIONES MENSUALES -->
@@ -143,6 +177,7 @@
       <label class="form-label small fw-semibold">Para</label>
       <div class="d-flex flex-wrap gap-3 mb-2" id="n-para"></div>
       <div class="lista-dest mb-2" id="n-lista"></div>
+      <div class="small text-muted mb-2" id="n-atl"></div>
       <label class="form-label small fw-semibold" for="n-titulo">Título</label>
       <input class="form-control mb-2" id="n-titulo" maxlength="200" required>
       <label class="form-label small fw-semibold" for="n-detalle">Detalle</label>
@@ -173,7 +208,9 @@
       <label class="form-label small" for="a-fecha">Fecha</label><input type="date" class="form-control mb-2" id="a-fecha" required>
       <label class="form-label small" for="a-quien">Con quién</label><input class="form-control mb-2" id="a-quien" maxlength="300" placeholder="Nombres o roles">
       <label class="form-label small" for="a-temas">Temas y acuerdos</label><textarea class="form-control mb-2" id="a-temas" rows="4" maxlength="8000" required placeholder="Si fue por WhatsApp, podés pegar el resumen de los audios"></textarea>
-      <div id="a-archivos-caja" class="mb-2"><label class="form-label small" for="a-archivos">Capturas o archivos (hasta 10 MB cada uno)</label><input type="file" class="form-control" id="a-archivos" multiple accept="image/*,.pdf,.docx,.xlsx"></div>
+      <div id="a-archivos-caja" class="mb-2"><label class="form-label small" for="a-archivos">Capturas o archivos (hasta 10 MB cada uno)</label><input type="file" class="form-control" id="a-archivos" multiple accept="image/*,.pdf,.docx,.xlsx">
+        <div class="d-flex flex-wrap gap-2 align-items-center mt-1"><button type="button" class="btn btn-sm btn-outline-secondary" data-pegar="a-archivos"><i class="bi bi-clipboard"></i> Pegar captura</button><span class="small text-muted">o Ctrl+V / ⌘V</span></div>
+        <div class="small mt-1" id="a-lista"></div></div>
       <label class="form-label small" for="a-paso">Próximo paso (crea una tarea)</label><input class="form-control mb-2" id="a-paso" maxlength="200" placeholder="Opcional">
       <label class="form-label small" for="a-vence">Fecha límite</label><input type="date" class="form-control" id="a-vence">
       <div class="alert alert-danger py-2 small mt-2 mb-0 hidden" id="a-error"></div>
@@ -236,6 +273,83 @@
   </form></div>
 </div>
 
+<!-- ARTICULACIÓN CON UN ESTABLECIMIENTO -->
+<div class="modal fade" id="modal-art" tabindex="-1" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-scrollable"><form class="modal-content" id="form-art">
+    <div class="modal-header"><h6 class="modal-title" id="ar-titulo">Agregar articulación</h6><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Cerrar"></button></div>
+    <div class="modal-body">
+      <div id="ar-buscar-caja">
+        <label class="form-label small" for="ar-nombre">Establecimiento</label><input class="form-control" id="ar-nombre" maxlength="500" placeholder="Escribí parte del nombre" autocomplete="off">
+        <div class="list-group my-1" id="ar-resultados"></div><input type="hidden" id="ar-elegido">
+        <label class="form-label small" for="ar-localidad">Localidad (si no está en el padrón)</label><input class="form-control mb-2" id="ar-localidad" maxlength="200">
+      </div>
+      <div class="form-label small fw-semibold">Cómo articulan</div><div class="small mb-2" id="ar-acciones"></div>
+      <label class="form-label small" for="ar-detalle">Detalle</label><textarea class="form-control" id="ar-detalle" rows="3" maxlength="4000"></textarea>
+      <div class="alert alert-danger py-2 small mt-2 mb-0 hidden" id="ar-error"></div>
+    </div>
+    <div class="modal-footer"><button class="btn btn-sm btn-primary">Guardar</button></div>
+  </form></div>
+</div>
+
+<!-- TALLER -->
+<div class="modal fade" id="modal-taller" tabindex="-1" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-scrollable"><form class="modal-content" id="form-taller">
+    <div class="modal-header"><h6 class="modal-title">Sumar taller</h6><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Cerrar"></button></div>
+    <div class="modal-body">
+      <label class="form-label small" for="tl-tematica">Temática</label><input class="form-control mb-2" id="tl-tematica" maxlength="300" required>
+      <div class="row g-2">
+        <div class="col-6"><label class="form-label small" for="tl-fecha">Fecha</label><input type="date" class="form-control mb-2" id="tl-fecha" required></div>
+        <div class="col-6"><label class="form-label small" for="tl-participantes">Participantes</label><input type="number" min="0" max="100000" class="form-control mb-2" id="tl-participantes"></div>
+      </div>
+      <label class="form-label small" for="tl-eje">Eje</label><input class="form-control mb-2" id="tl-eje" maxlength="100" list="tl-ejes" required><datalist id="tl-ejes"></datalist>
+      <label class="form-label small" for="tl-espacio">Espacio Educativo (opcional)</label><input class="form-control mb-2" id="tl-espacio" maxlength="300" list="tl-espacios"><datalist id="tl-espacios"></datalist>
+      <label class="form-label small" for="tl-capacitadores">Quién lo dictó (opcional)</label><input class="form-control mb-2" id="tl-capacitadores" maxlength="500">
+      <label class="form-label small" for="tl-notas">Notas</label><textarea class="form-control" id="tl-notas" rows="2" maxlength="4000"></textarea>
+      <div class="alert alert-danger py-2 small mt-2 mb-0 hidden" id="tl-error"></div>
+    </div>
+    <div class="modal-footer"><button class="btn btn-sm btn-primary">Guardar</button></div>
+  </form></div>
+</div>
+
+<!-- PROGRAMAR REUNIÓN O VISITA -->
+<div class="modal fade" id="modal-agenda" tabindex="-1" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-scrollable"><form class="modal-content" id="form-agenda">
+    <div class="modal-header"><h6 class="modal-title" id="g-titulo-modal">Programar reunión o visita</h6><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Cerrar"></button></div>
+    <div class="modal-body">
+      <label class="form-label small" for="g-asunto">Título</label><input class="form-control mb-2" id="g-asunto" maxlength="200" required placeholder="Ej.: Reunión con el grupo motor">
+      <div class="row g-2">
+        <div class="col-6"><label class="form-label small" for="g-tipo">Tipo</label><select class="form-select mb-2" id="g-tipo"></select></div>
+        <div class="col-6"><label class="form-label small" for="g-espacio">Emaús o proyecto</label><select class="form-select mb-2" id="g-espacio"></select></div>
+        <div class="col-5"><label class="form-label small" for="g-fecha">Fecha</label><input type="date" class="form-control mb-2" id="g-fecha" required></div>
+        <div class="col-4"><label class="form-label small" for="g-hora">Hora</label><input type="time" class="form-control mb-2" id="g-hora"></div>
+        <div class="col-3"><label class="form-label small" for="g-duracion">Dura</label><select class="form-select mb-2" id="g-duracion"><option value="30">30 min</option><option value="60" selected>1 h</option><option value="90">1½ h</option><option value="120">2 h</option><option value="180">3 h</option><option value="240">4 h</option><option value="480">8 h</option></select></div>
+      </div>
+      <label class="form-label small" for="g-lugar">Lugar o link</label><input class="form-control mb-2" id="g-lugar" maxlength="300">
+      <label class="form-label small" for="g-detalle">Temas (quedan en CORApp, no van en el mail)</label><textarea class="form-control mb-2" id="g-detalle" rows="2" maxlength="4000"></textarea>
+      <div class="form-label small fw-semibold">Participan</div><div class="lista-dest small mb-2" id="g-gente"></div>
+      <label class="form-label small" for="g-mails">Invitar también a estos mails</label><input class="form-control mb-1" id="g-mails" maxlength="1000" placeholder="separados por coma">
+      <div class="d-flex flex-wrap gap-1 mb-2" id="g-contactos"></div>
+      <label class="form-check small"><input type="checkbox" class="form-check-input" id="g-invitar" checked> Mandar invitación por mail</label>
+      <div class="alert alert-danger py-2 small mt-2 mb-0 hidden" id="g-error"></div>
+    </div>
+    <div class="modal-footer"><button type="button" class="btn btn-sm btn-outline-secondary" data-bs-dismiss="modal">Cerrar</button><button class="btn btn-sm btn-primary">Guardar</button></div>
+  </form></div>
+</div>
+
+<!-- MAILS DE LOS ATL -->
+<div class="modal fade" id="modal-atl" tabindex="-1" aria-hidden="true">
+  <div class="modal-dialog modal-lg modal-dialog-scrollable"><form class="modal-content" id="form-atl">
+    <div class="modal-header"><h6 class="modal-title">Mails de los ATL</h6><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Cerrar"></button></div>
+    <div class="modal-body">
+      <p class="small text-muted">Si "Mail para avisos" queda vacío, se usa el mail con el que ingresa. Cargarlo acá no cambia su ingreso.</p>
+      <input class="form-control form-control-sm mb-2" id="atl-filtro" placeholder="Filtrar por Emaús o nombre...">
+      <div id="atl-lista"></div>
+      <div class="alert alert-danger py-2 small mt-2 mb-0 hidden" id="atl-error"></div>
+    </div>
+    <div class="modal-footer"><span class="small text-success me-auto" id="atl-ok"></span><button type="button" class="btn btn-sm btn-outline-secondary" data-bs-dismiss="modal">Cerrar</button><button class="btn btn-sm btn-primary">Guardar cambios</button></div>
+  </form></div>
+</div>
+
 <!-- AVISO FUERA DE LA PLATAFORMA -->
 <div class="modal fade" id="modal-aviso" tabindex="-1" aria-hidden="true">
   <div class="modal-dialog"><div class="modal-content">
@@ -253,6 +367,8 @@
 <script src="/js/seguimiento-ee.js"></script>
 <script src="/js/seguimiento-proyectos.js"></script>
 <script src="/js/seguimiento-extras.js"></script>
+<script src="/js/seguimiento-territorio.js"></script>
+<script src="/js/seguimiento-agenda.js"></script>
 <script src="/js/seguimiento.js"></script>
 </body>
 </html>

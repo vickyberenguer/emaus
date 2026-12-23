@@ -78,6 +78,8 @@ async function init() {
   $('ren-mes').onchange = pintarRendicion;
   $('ren-todos').onchange = () => document.querySelectorAll('.ren-chk').forEach((c) => { c.checked = $('ren-todos').checked; });
   $('btn-ren-guardar').onclick = guardarRendicion;
+  $('pl-archivo').onchange = subirPlanillas;
+  $('pl-lista').onclick = accionPlanilla;
   $('form-beca').querySelector('[name=dni]').addEventListener('change', buscarDni);
 
   irTab(guard.tab || 'resumen');
@@ -511,6 +513,7 @@ function prepararRendicion() {
 function pintarRendicion() {
   const m = +$('ren-mes').value;
   const b = st.becas;
+  cargarPlanillas();
   const lista = b.becas.filter((x) => x.mes_inicio <= m && (!x.mes_fin || x.mes_fin >= m) && (x.estado === 'activa' || x.mes_fin));
   if (!lista.length) {
     $('ren-tbody').innerHTML = `<tr><td colspan="4" class="text-muted py-3">No hay becas vigentes en ${st.cat.meses[m].toLowerCase()} para ${esc(b.emaus)}.</td></tr>`;
@@ -553,6 +556,61 @@ async function guardarRendicion() {
     await cargarBecas();
     pintarRendicion();
   } catch (e) { msg(e.message, 'danger'); }
+}
+
+// ---------------------------------------------------------------- planillas firmadas
+
+async function cargarPlanillas() {
+  const emaus = st.emausId, anio = st.anio;
+  try {
+    const lista = await api.get(`/btu/planillas?emaus_id=${emaus}&anio=${anio}`);
+    if (emaus !== st.emausId || anio !== st.anio) return;  // ya se eligió otro
+    const m = +$('ren-mes').value;
+    const del = lista.filter((p) => p.mes === m);
+    $('pl-titulo').textContent = `Planilla firmada de ${st.cat.meses[m].toLowerCase()} ${anio}`;
+    $('pl-lista').innerHTML = del.map((p) => `<span class="btn-group btn-group-sm me-1 mb-1"><button class="btn btn-outline-secondary" data-ver="${p.id}"><i class="bi bi-paperclip"></i> ${esc(p.nombre)}</button><button class="btn btn-outline-danger" data-borrar="${p.id}" title="Borrar"><i class="bi bi-x"></i></button></span>`).join('')
+      || '<span class="small text-muted">Todavía no se subió.</span>';
+    const rendidos = [...new Set(st.becas.becas.flatMap((x) => Object.keys(x.pagos).map(Number)))].sort((a, b) => a - b);
+    const faltan = rendidos.filter((mes) => !lista.some((p) => p.mes === mes));
+    $('pl-faltan').textContent = faltan.length ? `Meses rendidos sin planilla: ${faltan.map((mes) => st.cat.meses[mes].toLowerCase()).join(', ')}.` : '';
+  } catch (e) { msg(e.message, 'danger'); }
+}
+
+// El archivo va directo a S3 con un permiso temporal que da el backend
+async function subirPlanillas() {
+  const archivos = [...$('pl-archivo').files];
+  const de = { emaus_id: st.emausId, anio: st.anio, mes: +$('ren-mes').value };
+  $('pl-archivo').disabled = true;
+  try {
+    for (const a of archivos) {
+      const r = await api.post('/btu/planillas', { ...de, nombre: a.name, tipo: a.type, tamano: a.size });
+      const datos = new FormData();
+      Object.entries(r.campos).forEach(([k, v]) => datos.append(k, v));
+      datos.append('file', a);
+      const res = await fetch(r.url, { method: 'POST', body: datos });
+      if (!res.ok) throw new Error(`No se pudo subir "${a.name}"`);
+      await api.post(`/btu/planillas/${r.id}/listo`);
+      msg('Planilla subida');
+    }
+  } catch (e) { msg(e.message, 'danger'); }
+  $('pl-archivo').value = '';
+  $('pl-archivo').disabled = false;
+  cargarPlanillas();
+}
+
+async function accionPlanilla(e) {
+  const boton = e.target.closest('button');
+  if (!boton) return;
+  try {
+    if (boton.dataset.ver) {
+      const ventana = window.open('', '_blank');  // se abre ya, para que el celular no la bloquee
+      const { url } = await api.get(`/btu/planillas/${boton.dataset.ver}`);
+      if (ventana) { ventana.opener = null; ventana.location = url; } else window.location = url;
+    } else if (boton.dataset.borrar && confirm('¿Borrar la planilla? No se puede deshacer.')) {
+      await api.delete(`/btu/planillas/${boton.dataset.borrar}`);
+      cargarPlanillas();
+    }
+  } catch (err) { msg(err.message, 'danger'); }
 }
 
 // ---------------------------------------------------------------- cierre de año

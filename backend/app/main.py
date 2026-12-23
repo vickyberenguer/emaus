@@ -2,7 +2,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from app.config import get_settings
 from app import models  # noqa: F401 — registra los modelos en el mapper de SQLAlchemy
-from app.routers import auth, relevamientos, pastoral_pi, espacios_educativos, talleres, establecimientos, admin, catalogos, control, tablero, tablero_espacios, admin_ee, btu, seguimiento, seguimiento_ee, seguimiento_proyectos, seguimiento_adjuntos, seguimiento_avisos
+from app.routers import auth, relevamientos, pastoral_pi, espacios_educativos, talleres, establecimientos, admin, catalogos, control, tablero, tablero_espacios, admin_ee, btu, seguimiento, seguimiento_ee, seguimiento_proyectos, seguimiento_adjuntos, seguimiento_avisos, seguimiento_territorio, seguimiento_agenda, asistencia, btu_planillas
 
 settings = get_settings()
 
@@ -40,6 +40,10 @@ app.include_router(seguimiento_ee.router)
 app.include_router(seguimiento_proyectos.router)
 app.include_router(seguimiento_adjuntos.router)
 app.include_router(seguimiento_avisos.router)
+app.include_router(seguimiento_territorio.router)
+app.include_router(seguimiento_agenda.router)
+app.include_router(asistencia.router)
+app.include_router(btu_planillas.router)
 
 
 @app.get("/health")

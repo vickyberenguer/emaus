@@ -44,6 +44,7 @@ class SegDestino(Base):
     usuario_id = Column(Integer, nullable=True, index=True)
     proyecto_id = Column(Integer, nullable=True, index=True)
     asignado = Column(String(200))  # persona de Contactos a cargo de la tarea
+    solo_atl = Column(Boolean, nullable=False, default=False)  # va al ATL del Emaús: al referente no se le avisa
     cumplido = Column(Boolean, nullable=False, default=False)  # hecha (tarea) o resuelta (alerta)
     cumplido_por = Column(Integer)
     cumplido_en = Column(DateTime)
@@ -204,3 +205,117 @@ class SegPush(Base):
     endpoint = Column(String(700), nullable=False, unique=True)
     p256dh = Column(String(100), nullable=False)
     auth = Column(String(50), nullable=False)
+
+
+class SegAgenda(Base):
+    """Reunión o visita programada."""
+    __tablename__ = "seg_agenda"
+
+    id = Column(Integer, primary_key=True)
+    tipo = Column(String(30), nullable=False)
+    titulo = Column(String(200), nullable=False)
+    fecha = Column(Date, nullable=False, index=True)
+    hora = Column(String(5))  # "HH:MM" de Argentina; vacío = todo el día
+    duracion_min = Column(Integer)
+    lugar = Column(String(300))
+    detalle = Column(Text)
+    emaus_id = Column(Integer)
+    proyecto_id = Column(Integer)
+    participantes = Column(String(500))  # ids de usuarios separados por coma
+    invitados = Column(String(1000))  # mails de fuera de la plataforma
+    invitados_avisados = Column(String(2000))  # a quiénes se les mandó la invitación
+    estado = Column(String(12), nullable=False, default="programada")  # programada | hecha | cancelada
+    secuencia = Column(Integer, nullable=False, default=0)
+    secuencia_horario = Column(Integer, nullable=False, default=0)  # la del último cambio de día u hora
+    actividad_id = Column(Integer)
+    creado_por = Column(Integer, nullable=False)
+    creado_en = Column(DateTime, server_default=func.now())
+
+
+class SegArticulacion(Base):
+    """Cambios a las articulaciones con establecimientos hechos en la plataforma. La sincronización no los toca."""
+    __tablename__ = "seg_articulacion"
+
+    id = Column(Integer, primary_key=True)
+    emaus_id = Column(Integer, nullable=False, index=True)
+    establecimiento_id = Column(Integer)  # null = cargado a mano, no está en el padrón
+    nombre = Column(String(500), nullable=False)
+    localidad = Column(String(200))
+    activa = Column(Boolean, nullable=False, default=True)
+    acciones = Column(String(100))  # claves separadas por coma
+    detalle = Column(Text)
+    desde = Column(Date)
+    hasta = Column(Date)
+    actualizado_por = Column(Integer, nullable=False)
+
+
+class SegTaller(Base):
+    __tablename__ = "seg_taller"
+
+    id = Column(Integer, primary_key=True)
+    emaus_id = Column(Integer, nullable=False, index=True)
+    fecha = Column(Date, nullable=False)
+    eje = Column(String(100), nullable=False)
+    tematica = Column(String(300), nullable=False)
+    participantes = Column(Integer)
+    espacio = Column(String(300))
+    capacitadores = Column(String(500))
+    notas = Column(Text)
+    creado_por = Column(Integer, nullable=False)
+    creado_en = Column(DateTime, server_default=func.now())
+
+
+class SegAsistencia(Base):
+    """Quién dijo que va (o no) a una reunión o visita."""
+    __tablename__ = "seg_asistencia"
+
+    id = Column(Integer, primary_key=True)
+    agenda_id = Column(Integer, nullable=False, index=True)
+    mail = Column(String(200), nullable=False)
+    respuesta = Column(String(8), nullable=False)  # si | no | quizas
+    respondido_en = Column(String(16), nullable=False)  # AAAAMMDDTHHMMSSZ: gana la más nueva
+
+
+class SegCorreoEstado(Base):
+    """Hasta dónde se leyó la casilla de la plataforma (una sola fila)."""
+    __tablename__ = "seg_correo_estado"
+
+    id = Column(Integer, primary_key=True)
+    validez = Column(String(20))  # UIDVALIDITY de la casilla
+    ultimo_uid = Column(Integer, nullable=False, default=0)
+    revisado_en = Column(DateTime)
+
+
+class SegPlanilla(Base):
+    """Planilla de rendición firmada (BTU) de un Emaús y un mes."""
+    __tablename__ = "btu_rendicion_archivo"
+
+    id = Column(Integer, primary_key=True)
+    emaus_id = Column(Integer, nullable=False, index=True)
+    anio = Column(Integer, nullable=False)
+    mes = Column(Integer, nullable=False)
+    nombre = Column(String(255), nullable=False)
+    clave = Column(String(300), nullable=False)
+    tipo = Column(String(100), nullable=False)
+    tamano = Column(Integer, nullable=False)
+    subido = Column(Boolean, nullable=False, default=False)
+    creado_por = Column(Integer, nullable=False)
+    creado_en = Column(DateTime, server_default=func.now())
+
+
+class SegCopia(Base):
+    """ATL a quienes se les mandó un mensaje."""
+    __tablename__ = "seg_copia"
+
+    id = Column(Integer, primary_key=True)
+    mensaje_id = Column(Integer, nullable=False, index=True)
+    usuario_id = Column(Integer, nullable=False)
+    emaus_id = Column(Integer, nullable=False)
+
+
+class SegMail(Base):
+    """Mail para avisos, cuando no es el mismo con el que la persona ingresa."""
+    __tablename__ = "seg_mail"
+
+    usuario_id = Column(Integer, primary_key=True, autoincrement=False)
+    mail = Column(String(200), nullable=False)

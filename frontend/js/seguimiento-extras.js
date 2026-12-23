@@ -21,13 +21,16 @@ async function subirVarios(archivos, de) {
 }
 
 const contenidoArchivos = () => `<div class="card border-0 shadow-sm p-2">${OPC.adjuntos
-  ? '<label class="small text-muted mb-1" for="ar-input">Formulario del proyecto, informes, fotos (hasta 10 MB cada uno)</label><input type="file" class="form-control form-control-sm mb-2" id="ar-input" multiple accept="image/*,.pdf,.docx,.xlsx">'
+  ? '<label class="small text-muted mb-1" for="ar-input">Formulario del proyecto, informes, fotos (hasta 10 MB cada uno)</label><input type="file" class="form-control form-control-sm mb-1" id="ar-input" multiple accept="image/*,.pdf,.docx,.xlsx"><div class="mb-2"><button type="button" class="btn btn-sm btn-outline-secondary" data-pegar="ar-input"><i class="bi bi-clipboard"></i> Pegar captura</button> <span class="small text-muted">o Ctrl+V / ⌘V</span></div>'
   : vacio('Los adjuntos todavía no están configurados.')}<div>${listaAdjuntos(FICHA.adjuntos) || vacio('Sin archivos.')}</div></div>`;
 
-async function abrirAdjunto(id) {
+const abrirAdjunto = (id) => abrirEnlace(`/seguimiento/adjuntos/${id}`);
+
+// Pide el link temporal de un archivo y lo abre
+async function abrirEnlace(ruta) {
   const ventana = window.open('', '_blank');  // se abre ya, para que el celular no la bloquee
   await intentar(async () => {
-    const { url } = await api.get(`/seguimiento/adjuntos/${id}`);
+    const { url } = await api.get(ruta);
     if (ventana) { ventana.opener = null; ventana.location = url; } else window.location = url;
   });
 }
@@ -36,11 +39,12 @@ const aBytes = (b64) => Uint8Array.from(atob((b64 + '='.repeat((4 - (b64.length 
 
 // El botón muestra si este teléfono o computadora ya tiene los avisos activados
 function botonAvisos(activos) {
-  const b = $('btn-avisos');
-  b.innerHTML = `<i class="bi bi-bell${activos ? '-fill' : ''}"></i> ${activos ? 'Avisos activados' : 'Activar avisos'}`;
-  b.classList.toggle('btn-success', activos);
-  b.classList.toggle('btn-outline-secondary', !activos);
-  b.title = activos ? 'Tocá para mandar un aviso de prueba' : '';
+  document.querySelectorAll('.btn-avisos').forEach((b) => {
+    b.innerHTML = `<i class="bi bi-bell${activos ? '-fill' : ''}"></i> ${activos ? 'Avisos activados' : 'Activar avisos'}`;
+    b.classList.toggle('btn-success', activos);
+    b.classList.toggle('btn-outline-secondary', !activos);
+    b.title = activos ? 'Tocá para mandar un aviso de prueba' : '';
+  });
 }
 
 async function guardarSuscripcion(sub) {
@@ -89,4 +93,109 @@ document.addEventListener('change', (e) => {
   intentar(async () => {
     try { await subirVarios([...e.target.files], { proyecto_id: FICHA.resumen.id }); } finally { await refrescar(); }
   });
+});
+
+// ===== Pegar capturas sin guardarlas antes =====
+const comoCaptura = (blob, n) => {
+  const sello = new Date().toLocaleString('sv').replace(/\D/g, '').slice(0, 14);
+  return new File([blob], `captura-${sello}${n ? '-' + n : ''}.${blob.type.split('/')[1] || 'png'}`, { type: blob.type });
+};
+
+function mostrarElegidos() {
+  $('a-lista').innerHTML = [...$('a-archivos').files].map((f) => `<span class="badge text-bg-light border me-1">${esc(f.name)}</span>`).join('');
+}
+
+function recibirCapturas(destino, imagenes) {
+  if (destino === 'ar-input') {
+    intentar(async () => {
+      try { await subirVarios(imagenes, { proyecto_id: FICHA.resumen.id }); } finally { await refrescar(); }
+    });
+    return;
+  }
+  const todos = new DataTransfer();
+  [...$('a-archivos').files, ...imagenes].forEach((f) => todos.items.add(f));
+  $('a-archivos').files = todos.files;
+  mostrarElegidos();
+}
+
+document.addEventListener('paste', (e) => {
+  if (!OPC?.adjuntos) return;
+  const imagenes = [...(e.clipboardData?.items || [])].filter((i) => i.kind === 'file' && i.type.startsWith('image/'))
+    .map((i, n) => comoCaptura(i.getAsFile(), n));
+  const destino = $('modal-act').classList.contains('show') ? 'a-archivos' : $('ar-input') && !$('vista-ficha').classList.contains('hidden') && !document.querySelector('.modal.show') ? 'ar-input' : null;
+  if (!imagenes.length || !destino) return;
+  e.preventDefault();
+  recibirCapturas(destino, imagenes);
+});
+
+document.addEventListener('click', async (e) => {
+  const t = e.target.closest('[data-pegar]');
+  if (!t) return;
+  e.preventDefault();
+  try {
+    const imagenes = [];
+    for (const item of await navigator.clipboard.read()) {
+      const tipo = item.types.find((x) => x.startsWith('image/'));
+      if (tipo) imagenes.push(comoCaptura(await item.getType(tipo), imagenes.length));
+    }
+    if (!imagenes.length) throw new Error('vacio');
+    recibirCapturas(t.dataset.pegar, imagenes);
+  } catch {
+    alert('No encontré una imagen copiada. Copiá la captura y volvé a tocar "Pegar captura", o elegí el archivo.');
+  }
+});
+
+document.addEventListener('change', (e) => { if (e.target.id === 'a-archivos') mostrarElegidos(); });
+
+// ===== Mails de los ATL =====
+let listaAtl = [];
+
+async function abrirATL() {
+  $('form-atl').reset();
+  $('atl-error').classList.add('hidden');
+  $('atl-ok').textContent = '';
+  $('atl-lista').innerHTML = vacio('Cargando…');
+  modal('modal-atl').show();
+  await intentar(cargarATL);
+}
+
+async function cargarATL() {
+  const r = await api.get('/seguimiento/atl');
+  listaAtl = r.atl;
+  $('atl-lista').innerHTML = r.atl.map((a) => `<div class="border-bottom py-2" data-atl="${a.id}" data-busca="${esc(`${a.emaus} ${a.nombre}`.toLowerCase())}">
+      <div class="small"><b>${esc(a.emaus)}</b> · ${esc(a.nombre)} <span class="text-muted">· ingresa con ${esc(a.ingreso)}</span></div>
+      <div class="row g-1"><div class="col-sm-8"><input type="email" class="form-control form-control-sm atl-mail" value="${esc(a.mail || '')}" placeholder="Mail para avisos" maxlength="200" aria-label="Mail para avisos de ${esc(a.nombre)}"></div>
+      <div class="col-sm-4"><input type="tel" class="form-control form-control-sm atl-tel" value="${esc(a.telefono || '')}" placeholder="Teléfono" maxlength="30" aria-label="Teléfono de ${esc(a.nombre)}"></div></div></div>`).join('')
+    + (r.sin_atl.length ? `<div class="small text-muted mt-2">Emaúses sin ATL cargado: ${esc(r.sin_atl.join(', '))}. Se dan de alta en Admin.</div>` : '');
+}
+
+async function guardarATL(e) {
+  e.preventDefault();
+  $('atl-error').classList.add('hidden');
+  const boton = e.submitter;
+  boton.disabled = true;
+  let cambios = 0;
+  try {
+    for (const a of listaAtl) {
+      const fila = document.querySelector(`[data-atl="${a.id}"]`);
+      const mail = fila.querySelector('.atl-mail').value.trim(), telefono = fila.querySelector('.atl-tel').value.trim();
+      if (mail === (a.mail || '') && telefono === (a.telefono || '')) continue;
+      await api.put(`/seguimiento/atl/${a.id}`, { mail, telefono });
+      cambios += 1;
+    }
+    await cargarATL();
+    $('atl-ok').textContent = cambios ? `Guardado (${cambios}).` : 'No había cambios.';
+  } catch (err) {
+    $('atl-error').textContent = err.message;
+    $('atl-error').classList.remove('hidden');
+  } finally {
+    boton.disabled = false;
+  }
+}
+
+document.addEventListener('submit', (e) => { if (e.target.id === 'form-atl') guardarATL(e); });
+document.addEventListener('input', (e) => {
+  if (e.target.id !== 'atl-filtro') return;
+  const t = e.target.value.toLowerCase();
+  document.querySelectorAll('[data-atl]').forEach((x) => x.classList.toggle('hidden', !x.dataset.busca.includes(t)));
 });

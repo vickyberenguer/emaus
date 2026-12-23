@@ -45,11 +45,12 @@ async function intentar(f) {
   try { await f(); } catch (e) { mostrarError(e); }
 }
 
+const VISTAS = ['panel', 'ficha', 'bandeja', 'agenda', 'acciones'];
 function ver(vista) {
-  ['panel', 'ficha', 'bandeja', 'acciones'].forEach((v) => $('vista-' + v).classList.toggle('hidden', v !== vista));
+  VISTAS.forEach((v) => $('vista-' + v).classList.toggle('hidden', v !== vista));
   window.scrollTo(0, 0);
 }
-const vistaActual = () => ['panel', 'ficha', 'bandeja', 'acciones'].find((v) => !$('vista-' + v).classList.contains('hidden'));
+const vistaActual = () => VISTAS.find((v) => !$('vista-' + v).classList.contains('hidden'));
 
 // Vuelve a pedir los datos de lo que se está viendo
 async function refrescar() {
@@ -58,10 +59,11 @@ async function refrescar() {
     esBtu ? [] : api.get('/seguimiento/proyectos'), api.get('/seguimiento/mensajes')]);
   pintarPanel();
   pintarBandeja();
+  if (vistaActual() === 'agenda') await cargarAgenda();
   if (vistaActual() === 'ficha' && FICHA) {
     const { proyecto, mapa, avisoEE } = FICHA;
     FICHA = await api.get(`/seguimiento/${proyecto ? 'proyectos' : 'emaus'}/${FICHA.resumen.id}`);
-    Object.assign(FICHA, { proyecto, mapa, avisoEE });
+    Object.assign(FICHA, { proyecto, mapa, avisoEE });  // terr se vuelve a pedir solo
     pintarFicha();
   }
 }
@@ -119,6 +121,7 @@ async function abrirFicha(id) {
     tabFicha = 'seg';
     pintarFicha();
     ver('ficha');
+    if (FICHA.programado.length) revisarRespuestas();
   });
 }
 
@@ -132,19 +135,19 @@ function pintarFicha() {
   const abiertas = F.mensajes.filter((m) => m.tipo === 'alerta' && m.destinos.some((d) => d[campo] === r.id && !d.cumplido));
   const kpi = (v, t) => `<div class="col-6 col-md"><div class="card border-0 shadow-sm p-2 text-center h-100"><b>${v}</b><div class="small text-muted">${t}</div></div></div>`;
   const contenido = {
-    seg: () => (F.actividades.map((a) => `<div class="card border-0 shadow-sm p-2 mb-2"><div class="d-flex gap-2"><div><b>${esc(a.tipo)}</b> <span class="small text-muted">· ${fecha(a.fecha)}${a.con_quien ? ' · con ' + esc(a.con_quien) : ''} · ${esc(a.de)}</span></div>${a.puede_borrar ? `<button class="btn btn-sm btn-link text-danger ms-auto p-0" data-borrar="actividades/${a.id}" title="Borrar"><i class="bi bi-trash"></i></button>` : ''}</div><div class="pre">${esc(a.temas)}</div><div>${listaAdjuntos(a.adjuntos)}</div></div>`).join('') || vacio('Todavía no hay actividades registradas.')),
+    seg: () => programadoDe(F) + (F.actividades.map((a) => `<div class="card border-0 shadow-sm p-2 mb-2"><div class="d-flex gap-2"><div><b>${esc(a.tipo)}</b> <span class="small text-muted">· ${fecha(a.fecha)}${a.con_quien ? ' · con ' + esc(a.con_quien) : ''} · ${esc(a.de)}</span></div>${a.puede_borrar ? `<button class="btn btn-sm btn-link text-danger ms-auto p-0" data-borrar="actividades/${a.id}" title="Borrar"><i class="bi bi-trash"></i></button>` : ''}</div><div class="pre">${esc(a.temas)}</div><div>${listaAdjuntos(a.adjuntos)}</div></div>`).join('') || vacio('Todavía no hay actividades registradas.')),
     msg: () => (F.mensajes.map(tarjetaMsg).join('') || vacio('No hay tareas, alertas ni novedades.')),
     acc: () => `<div class="card border-0 shadow-sm p-2">${tabla(['Mes', 'Acción', 'Estado'], F.acciones.map((a) => `<tr><td class="text-capitalize">${MESES[a.mes]}</td><td>${esc(a.texto)}${a.vencida ? ' <span class="badge text-bg-danger">Vencida</span>' : ''}</td><td class="text-nowrap">${[['hecha', 'Hecha', 'success'], ['no_aplica', 'No aplica', 'secondary']].map(([v, t, c]) => `<button class="btn btn-sm btn-${a.estado === v ? '' : 'outline-'}${c} me-1" data-accion="${a.accion_id}" data-mes="${a.mes}" data-anio="${a.anio}" data-estado="${a.estado === v ? '' : v}">${t}</button>`).join('')}</td></tr>`), 'No hay acciones cargadas para este semestre.')}</div>`,
     met: () => `<div class="card border-0 shadow-sm p-2"><form class="input-group input-group-sm mb-2" id="form-meta"><input class="form-control" id="m-texto" maxlength="2000" placeholder="Nueva meta del semestre" required><button class="btn btn-primary">Agregar</button></form>${tabla(['Semestre', 'Meta', 'Cumplida', ''], F.metas.map((m) => `<tr><td class="text-nowrap">${m.semestre}º ${m.anio}</td><td class="pre">${esc(m.texto)}</td><td><select class="form-select form-select-sm w-auto" data-meta="${m.id}">${[['', 'Sin evaluar'], ['si', 'Sí'], ['no', 'No']].map(([v, t]) => `<option value="${v}" ${(m.cumplida === null ? '' : m.cumplida ? 'si' : 'no') === v ? 'selected' : ''}>${t}</option>`).join('')}</select></td><td>${admin() ? `<button class="btn btn-sm btn-link text-danger p-0" data-borrar="metas/${m.id}" title="Borrar"><i class="bi bi-trash"></i></button>` : ''}</td></tr>`), 'Sin metas cargadas.')}</div>`,
     hit: contenidoHitos, arc: contenidoArchivos, dat: contenidoDatos,
     con: () => `${historialReferentes()}<div class="card border-0 shadow-sm p-2"><div><button class="btn btn-sm btn-outline-primary mb-2" onclick="editarContacto()"><i class="bi bi-person-plus"></i> Agregar persona</button></div>${tabla(['Nombre', 'Rol', 'Teléfono', 'Mail', ''], F.contactos.map((c) => `<tr><td>${esc(c.nombre)}</td><td>${esc(c.rol)}</td><td class="text-nowrap">${esc(c.telefono || '—')}</td><td>${esc(c.mail || '—')}</td><td class="text-nowrap"><button class="btn btn-sm btn-link p-0 me-2" onclick="editarContacto(${c.id})" title="Editar"><i class="bi bi-pencil"></i></button><button class="btn btn-sm btn-link text-danger p-0" data-borrar="contactos/${c.id}" title="Quitar"><i class="bi bi-trash"></i></button></td></tr>`), 'Todavía no hay personas cargadas.')}</div>`,
     ee: contenidoEE,
-    btu: () => `<div class="card border-0 shadow-sm p-2">${tabla(['Becado', 'Carrera', 'Espacio Educativo', 'Beca', 'Certificado'], F.becas.map((b) => `<tr><td>${esc(b.nombre)}</td><td>${esc(b.carrera || '—')}</td><td>${esc(b.espacio || '—')}</td><td>${esc(b.estado)}</td><td>${esc(b.certificado)}</td></tr>`), 'Sin becas cargadas este año.')}</div>`,
-    est: () => `<div class="card border-0 shadow-sm p-2">${tabla(['Establecimiento', 'Localidad'], F.establecimientos.map((e) => `<tr><td>${esc(e.nombre)}</td><td>${esc(e.localidad || '—')}</td></tr>`), 'Sin establecimientos en el último relevamiento.')}</div>`,
-    tal: () => `<div class="card border-0 shadow-sm p-2">${tabla(['Eje', 'Temática', 'Participantes'], F.talleres.map((t) => `<tr><td>${esc(t.eje)}</td><td>${esc(t.tematica)}</td><td>${t.participantes ?? '—'}</td></tr>`), 'Sin talleres en el último relevamiento.')}</div>`,
+    btu: contenidoBTU,
+    est: contenidoEstab,
+    tal: contenidoTalleres,
     pi: () => `<div class="card border-0 shadow-sm p-2">${F.pastoral ? tabla(['Dato', 'Cantidad'], Object.entries(F.pastoral).map(([k, v]) => `<tr><td>${k}</td><td>${v ?? '—'}</td></tr>`), '') : vacio('Sin datos de Pastoral PI en el último relevamiento.')}</div>`,
   };
-  const delRelevamiento = ['est', 'tal', 'pi'].includes(tabFicha) && F.relevamiento
+  const delRelevamiento = tabFicha === 'pi' && F.relevamiento
     ? `<div class="alert alert-light border small py-2 mb-2"><i class="bi bi-eye"></i> Solo consulta. Relevamiento del ${esc(F.relevamiento.periodo)}.</div>` : '';
   $('vista-ficha').innerHTML = `
     <div class="d-flex flex-wrap gap-2 align-items-center mb-2">
@@ -156,6 +159,7 @@ function pintarFicha() {
         <button class="btn btn-sm btn-outline-secondary" onclick="informe()"><i class="bi bi-printer"></i> Informe de situación</button>
         <button class="btn btn-sm btn-primary" onclick="${F.proyecto ? `nuevaActividad(null, ${r.id})` : `nuevaActividad(${r.id})`}"><i class="bi bi-plus-lg"></i> Registrar actividad</button>
         <button class="btn btn-sm btn-primary" onclick="${F.proyecto ? `nuevoMensaje(null, ${r.id})` : `nuevoMensaje(${r.id})`}"><i class="bi bi-send"></i> Nuevo</button>
+        <button class="btn btn-sm btn-outline-primary" onclick="${F.proyecto ? `programar(null, ${r.id})` : `programar(${r.id})`}"><i class="bi bi-calendar-plus"></i> Programar</button>
       </div>
     </div>
     ${r.motivos.length ? `<div class="small text-muted mb-2">${esc(r.motivos.join(' · '))}</div>` : ''}
@@ -171,6 +175,12 @@ function pintarFicha() {
     <ul class="nav nav-tabs mb-2">${tabs.map(([id, t]) => `<li class="nav-item"><a class="nav-link ${tabFicha === id ? 'active' : ''}" href="#" data-tab="${id}">${t}</a></li>`).join('')}</ul>
     ${delRelevamiento}${contenido[tabFicha]()}`;
   if (tabFicha === 'ee') prepararEE();
+  if (['est', 'tal'].includes(tabFicha)) prepararTerritorio();
+}
+
+function programadoDe(F) {
+  if (!F.programado.length) return '';
+  return `<div class="card border-0 shadow-sm p-2 mb-2"><h6><i class="bi bi-calendar-event"></i> Programado</h6>${F.programado.map((e) => `<div class="small text-muted">${diaLargo(e.fecha)}</div>${filaEvento({ ...e, espacio: null })}`).join('')}</div>`;
 }
 
 function historialReferentes() {
@@ -215,6 +225,7 @@ function tarjetaMsg(m) {
     ? `<div class="small mb-2"><i class="bi bi-eye"></i> Enterados: ${m.enterados} de ${m.personas}${m.faltan.length ? ' · faltan ' + esc(m.faltan.join(', ')) : ''}</div>` : '';
   const paraQuien = m.para === 'todos' ? `Todos los Emaúses (${m.destinos.length})` : m.para === 'referentes' ? `Todos los referentes (${m.destinos.length})`
     : m.destinos.slice(0, 3).map((d) => d.nombre).join(', ') + (m.destinos.length > 3 ? ` y ${m.destinos.length - 3} más` : '');
+  const conAtl = !m.atl.length ? '' : `<div class="small mb-2"><i class="bi bi-envelope"></i> A los ATL: ${esc(m.atl.map((a) => `${a.nombre} (${a.emaus || '—'})`).join(', '))}</div>`;
   return `<details class="card border-0 shadow-sm mb-2 msg ${m.sin_leer ? 'nuevo' : ''}" data-msg="${m.id}" ${abiertos.has(m.id) ? 'open' : ''}>
     <summary class="p-3 d-flex flex-wrap gap-2 align-items-center">
       <span class="badge text-bg-${color}"><i class="bi bi-${icono}"></i> ${nombre}</span><b>${esc(m.titulo)}</b>
@@ -223,7 +234,7 @@ function tarjetaMsg(m) {
       <span class="w-100 small text-muted">De ${esc(m.de)} · para ${esc(paraQuien)} · ${fecha(m.fecha)} · ${esc(m.tema)}${m.vence ? ' · vence ' + fecha(m.vence) : ''}${m.respuestas.length ? ` · <i class="bi bi-chat"></i> ${m.respuestas.length}` : ''}</span>
     </summary>
     <div class="px-3 pb-3 border-top pt-2">
-      ${m.detalle ? `<p class="pre mb-2">${esc(m.detalle)}</p>` : ''}${marcas}${enterados}
+      ${m.detalle ? `<p class="pre mb-2">${esc(m.detalle)}</p>` : ''}${marcas}${conAtl}${enterados}
       ${m.sin_leer && m.para_mi ? `<button class="btn btn-sm btn-primary mb-2" data-visto="${m.id}"><i class="bi bi-check-lg"></i> Enterado</button>` : ''}
       ${m.respuestas.map((r) => `<div class="resp"><span class="small text-muted">${esc(r.de)} · ${fecha(r.fecha)}</span><div class="pre">${esc(r.texto)}</div></div>`).join('')}
       <form class="input-group input-group-sm mt-2" data-responder="${m.id}"><input class="form-control" placeholder="Responder..." maxlength="4000" required><button class="btn btn-outline-primary">Responder</button></form>
@@ -256,8 +267,9 @@ function irMensaje(id) {
 
 // ================= Nuevo mensaje =================
 const tipoNuevo = () => document.querySelector('#n-tipos input:checked').value;
-const paraNuevo = () => document.querySelector('#n-para input:checked').value;
-const marcados = () => [...document.querySelectorAll('#n-lista input.dest:checked')].map((c) => c.value);
+// "Para" admite varios grupos a la vez; cada lista se ve solo si su grupo está tildado
+const parasNuevo = () => [...document.querySelectorAll('#n-para input:checked')].map((c) => c.value);
+const marcados = () => [...document.querySelectorAll('#n-lista .seccion:not(.hidden) input.dest:checked')].map((c) => c.value);
 const idsDe = (letra) => marcados().filter((v) => v.startsWith(letra)).map((v) => Number(v.slice(2)));
 
 function nuevoMensaje(emausId, proyectoId) {
@@ -266,56 +278,95 @@ function nuevoMensaje(emausId, proyectoId) {
   $('form-msg').reset();
   $('n-error').classList.add('hidden');
   $('n-tarea').checked = true;
-  const paras = rol === 'admin'
-    ? [['todos', 'Todos los Emaúses'], ['algunos', 'Algunos Emaúses o diócesis'], ['referentes', 'Todos los referentes'], ['personas', 'Algunas personas']]
-    : [['algunos', rol === 'responsable' ? 'Mis Emaúses' : 'Emaúses o diócesis'], ['personas', rol === 'responsable' ? 'Equipo nacional' : 'Personas']];
-  const elegida = previo || rol !== 'admin' ? 'algunos' : 'todos';
-  $('n-para').innerHTML = paras.map(([v, t]) => `<label class="form-check m-0"><input type="radio" class="form-check-input" name="n-para" value="${v}" ${v === elegida ? 'checked' : ''}> ${t}</label>`).join('');
+  const equipo = [['todos', 'Todos los Emaúses'], ['algunos', 'Algunos Emaúses o diócesis'], ['referentes', 'Todos los referentes'], ['personas', 'Algunas personas']];
+  const atl = [['atl_emaus', 'ATL del Emaús'], ['atl_todos', 'Todos los ATL'], ['atl_algunos', 'Elegir ATL']];
+  const paras = rol === 'admin' ? [...equipo, ...atl]
+    : [['algunos', rol === 'responsable' ? 'Mis Emaúses' : 'Emaúses o diócesis'], ['personas', rol === 'responsable' ? 'Equipo nacional' : 'Personas'], atl[0], atl[2]];
+  // un admin elige siempre: con varias opciones a la vez, "todos" marcado de antemano se mandaría sin querer
+  const elegida = previo || rol !== 'admin' ? 'algunos' : null;
+  $('n-para').innerHTML = paras.filter(([v]) => OPC.atl.length || !v.startsWith('atl_'))
+    .map(([v, t]) => `${v === 'atl_emaus' ? '<div class="w-100"></div>' : ''}<label class="form-check m-0"><input type="checkbox" class="form-check-input" name="n-para" value="${v}" ${v === elegida ? 'checked' : ''}> ${t}</label>`).join('');
   $('n-tema').innerHTML = opciones(OPC.temas);
   $('n-tema').value = 'Otro';
-  listaDestinos(previo);
+  armarListas(previo);
   modal('modal-msg').show();
 }
 
-function listaDestinos(previo) {
-  const para = paraNuevo(), caja = $('n-lista');
+function armarListas(previo) {
   const chk = (v, t, marcado) => `<label class="form-check d-block m-0"><input type="checkbox" class="form-check-input dest" value="${v}" ${marcado ? 'checked' : ''}> ${esc(t)}</label>`;
-  caja.classList.toggle('hidden', !['algunos', 'personas'].includes(para));
-  if (para === 'algunos') {
-    const espacios = [...OPC.emaus.map((e) => ({ ...e, v: `e:${e.id}`, t: e.nombre })), ...OPC.proyectos.map((p) => ({ ...p, v: `p:${p.id}`, t: `${p.nombre} (proyecto)` }))];
-    caja.innerHTML = [...new Set(espacios.map((e) => e.diocesis))].sort().map((dio) => `<div class="grupo mb-1"><label class="form-check d-block m-0 fw-semibold"><input type="checkbox" class="form-check-input todo-dio"> ${esc(dio)}</label><div class="ms-3">${espacios.filter((e) => e.diocesis === dio).map((e) => chk(e.v, e.t, e.v === previo)).join('')}</div></div>`).join('');
-  } else if (para === 'personas') {
-    const gente = OPC.yo.rol === 'responsable' ? OPC.equipo : [...OPC.equipo, ...OPC.referentes.filter((r) => r.id !== OPC.yo.id)];
-    caja.innerHTML = `<div id="n-yo">${chk(`u:${OPC.yo.id}`, `Yo (${OPC.yo.nombre})`)}</div>` + gente.map((p) => chk(`u:${p.id}`, p.nombre)).join('');
-  }
+  const porDiocesis = (espacios, item) => [...new Set(espacios.map((e) => e.diocesis))].sort().map((dio) => `<div class="grupo mb-1"><label class="form-check d-block m-0 fw-semibold"><input type="checkbox" class="form-check-input todo-dio"> ${esc(dio)}</label><div class="ms-3">${espacios.filter((e) => e.diocesis === dio).map(item).join('')}</div></div>`).join('');
+  const espacios = [...OPC.emaus.map((e) => ({ ...e, v: `e:${e.id}`, t: e.nombre })), ...OPC.proyectos.map((p) => ({ ...p, v: `p:${p.id}`, t: `${p.nombre} (proyecto)` }))];
+  const gente = OPC.yo.rol === 'responsable' ? OPC.equipo : [...OPC.equipo, ...OPC.referentes.filter((r) => r.id !== OPC.yo.id)];
+  const conAtl = OPC.emaus.map((e) => ({ ...e, atl: OPC.atl.filter((a) => a.emaus_id === e.id) })).filter((e) => e.atl.length);
+  const seccion = (id, titulo, cuerpo) => `<div class="seccion hidden" data-seccion="${id}"><div class="small fw-semibold text-muted">${titulo}</div>${cuerpo}</div>`;
+  $('n-lista').innerHTML = seccion('algunos', 'Emaúses', porDiocesis(espacios, (e) => chk(e.v, e.t, e.v === previo)))
+    + seccion('personas', 'Personas', `<div id="n-yo">${chk(`u:${OPC.yo.id}`, `Yo (${OPC.yo.nombre})`)}</div>${gente.map((p) => chk(`u:${p.id}`, p.nombre)).join('')}`)
+    + seccion('atl_algunos', 'ATL', porDiocesis(conAtl, (e) => e.atl.map((a) => chk(`a:${a.id}`, `${a.nombre} · ${e.nombre}`)).join('')));
   ajustarNuevo();
 }
 
-function ajustarNuevo() {
-  const tipo = tipoNuevo(), yo = $('n-yo');
+// A qué ATL les va a llegar con lo tildado ahora
+function atlElegidos() {
+  const paras = parasNuevo();
+  if (paras.includes('atl_todos')) return { atl: OPC.atl, sin: [] };
+  const emaus = paras.includes('todos') ? OPC.emaus.map((e) => e.id) : idsDe('e:');
+  const del = paras.includes('atl_emaus') ? emaus : [], sueltos = paras.includes('atl_algunos') ? idsDe('a:') : [];
+  return {
+    atl: OPC.atl.filter((a) => del.includes(a.emaus_id) || sueltos.includes(a.id)),
+    sin: OPC.emaus.filter((e) => del.includes(e.id) && !OPC.atl.some((a) => a.emaus_id === e.id)).map((e) => e.nombre),
+  };
+}
+
+// Opciones que se pisan: al tildar una se destilda la otra
+const SE_PISAN = {
+  todos: ['algunos'], algunos: ['todos'],
+  atl_todos: ['atl_emaus', 'atl_algunos'], atl_emaus: ['atl_todos'], atl_algunos: ['atl_todos'],
+};
+
+function ajustarNuevo(cambiada) {
+  const tipo = tipoNuevo(), yo = $('n-yo'), casilla = (v) => document.querySelector(`#n-para input[value=${v}]`);
+  if (casilla(cambiada)?.checked) (SE_PISAN[cambiada] || []).forEach((v) => { const c = casilla(v); if (c) c.checked = false; });
+  const paras = parasNuevo();
+  // la lista de Emaúses sirve tanto para mandarles a ellos como a sus ATL
+  const conLista = (s) => paras.includes(s) || (s === 'algunos' && paras.includes('atl_emaus') && !paras.includes('todos'));
+  document.querySelectorAll('#n-lista .seccion').forEach((s) => s.classList.toggle('hidden', !conLista(s.dataset.seccion)));
+  $('n-lista').classList.toggle('hidden', !document.querySelector('#n-lista .seccion:not(.hidden)'));
   if (yo) {
     yo.classList.toggle('hidden', tipo === 'novedad');
     if (tipo === 'novedad') yo.querySelector('input').checked = false;
   }
-  const unSolo = tipo === 'tarea' && paraNuevo() === 'algunos' && marcados().length === 1;
+  const unSolo = tipo === 'tarea' && paras.includes('algunos') && !paras.includes('todos') && idsDe('e:').length + idsDe('p:').length === 1;
+  const { atl, sin } = atlElegidos();
   $('n-ayuda').textContent = TIPOS[tipo][3];
+  $('n-atl').textContent = [
+    atl.length > 6 ? `${atl.length} ATL` : atl.length ? `ATL: ${atl.map((a) => a.nombre).join(', ')}` : '',
+    atl.length && tipo === 'tarea' ? 'quedan a cargo' : '',
+    sin.length ? `Sin ATL cargado: ${sin.join(', ')}` : '',
+  ].filter(Boolean).join(' · ');
   $('n-vence-caja').classList.toggle('hidden', tipo !== 'tarea');
   $('n-asig-caja').classList.toggle('hidden', !unSolo);
-  $('n-solo-caja').classList.toggle('hidden', tipo === 'tarea' || OPC.yo.rol === 'responsable');
-  $('n-contactos').innerHTML = unSolo && FICHA && marcados()[0] === `${FICHA.proyecto ? 'p' : 'e'}:${FICHA.resumen.id}`
+  const sinSolo = tipo === 'tarea' || OPC.yo.rol === 'responsable' || paras.some((v) => v.startsWith('atl_'));
+  $('n-solo-caja').classList.toggle('hidden', sinSolo);
+  if (sinSolo) $('n-solo').checked = false;
+  $('n-contactos').innerHTML = unSolo && FICHA && marcados().includes(`${FICHA.proyecto ? 'p' : 'e'}:${FICHA.resumen.id}`)
     ? FICHA.contactos.map((c) => `<option value="${esc(c.nombre + ' · ' + c.rol)}">`).join('') : '';
 }
 
 async function enviarMensaje(e) {
   e.preventDefault();
-  const para = paraNuevo(), boton = e.submitter;
+  const paras = parasNuevo(), boton = e.submitter, con = (v) => paras.includes(v);
+  if (!paras.length) {
+    $('n-error').textContent = 'Elegí para quién es';
+    $('n-error').classList.remove('hidden');
+    return;
+  }
   boton.disabled = true;
   try {
     const res = await api.post('/seguimiento/mensajes', {
-      tipo: tipoNuevo(), para, titulo: $('n-titulo').value, detalle: $('n-detalle').value, tema: $('n-tema').value,
+      tipo: tipoNuevo(), paras, atl_ids: con('atl_algunos') ? idsDe('a:') : [], titulo: $('n-titulo').value, detalle: $('n-detalle').value, tema: $('n-tema').value,
       vence: $('n-vence').value || null, urgente: $('n-urgente').checked, solo_nacional: $('n-solo').checked,
-      emaus_ids: para === 'algunos' ? idsDe('e:') : [], proyecto_ids: para === 'algunos' ? idsDe('p:') : [],
-      usuario_ids: para === 'personas' ? idsDe('u:') : [],
+      emaus_ids: con('algunos') || con('atl_emaus') ? idsDe('e:') : [], proyecto_ids: con('algunos') ? idsDe('p:') : [],
+      usuario_ids: con('personas') ? idsDe('u:') : [],
       asignado: $('n-asig').value, por_mail: $('n-mail').checked,
     });
     modal('modal-msg').hide();
@@ -331,15 +382,17 @@ async function enviarMensaje(e) {
 
 function mostrarAviso(a) {
   const conTel = a.personas.filter((p) => p.telefono), sinTel = a.personas.filter((p) => !p.telefono);
+  const equipo = a.personas.filter((p) => !p.texto).length; // los ATL se cuentan aparte
   const mail = !a.mail_pedido ? 'No se pidió aviso por mail.'
     : !a.mail_configurado ? 'El envío de mails todavía no está configurado.'
-      : `Mails enviados: ${a.mails_enviados} de ${a.personas.length}.`;
+      : `Mails enviados: ${a.mails_enviados} de ${equipo}.`;
   $('av-cuerpo').innerHTML = `
     <div class="alert alert-success py-2 small">Guardado.</div>
     ${a.abierto ? '' : '<div class="small text-muted mb-2">Vista de prueba: solo se avisa a administradores.</div>'}
-    ${a.personas.length ? `<div class="small mb-2"><i class="bi bi-envelope"></i> ${mail}</div>` : ''}
+    ${equipo || !a.mail_pedido || !a.mail_configurado ? `<div class="small mb-2"><i class="bi bi-envelope"></i> ${mail}</div>` : ''}
+    ${a.atl && a.mail_pedido ? `<div class="small mb-2">A los ATL: ${a.atl_enviados} de ${a.atl}.${a.abierto ? '' : ' En la vista de prueba solo sale si su mail es el de un administrador.'}</div>` : ''}
     ${a.push_enviados ? `<div class="small mb-2"><i class="bi bi-phone"></i> Avisos al celular: ${a.push_enviados}.</div>` : ''}
-    ${conTel.length ? `<div class="small mb-1">Avisar por WhatsApp:</div><div class="d-flex flex-wrap gap-2 mb-2">${conTel.map((p) => `<a class="btn btn-sm btn-success" target="_blank" rel="noopener" href="https://wa.me/${p.telefono}?text=${encodeURIComponent(a.texto)}"><i class="bi bi-whatsapp"></i> ${esc(p.nombre)}</a>`).join('')}</div>` : ''}
+    ${conTel.length ? `<div class="small mb-1">Avisar por WhatsApp:</div><div class="d-flex flex-wrap gap-2 mb-2">${conTel.map((p) => `<a class="btn btn-sm btn-success" target="_blank" rel="noopener" href="https://wa.me/${p.telefono}?text=${encodeURIComponent(p.texto || a.texto)}"><i class="bi bi-whatsapp"></i> ${esc(p.nombre)}</a>`).join('')}</div>` : ''}
     ${sinTel.length ? `<div class="small text-muted">Sin teléfono cargado: ${esc(sinTel.map((p) => p.nombre).join(', '))}.</div>` : ''}
     ${a.personas.length ? '' : '<div class="small text-muted">No hay a quién avisar.</div>'}`;
   modal('modal-aviso').show();
@@ -348,6 +401,8 @@ function mostrarAviso(a) {
 // ================= Actividades y contactos =================
 function nuevaActividad(emausId, proyectoId) {
   $('form-act').reset();
+  agendaARegistrar = null;
+  $('a-lista').innerHTML = '';
   $('a-error').classList.add('hidden');
   const grupo = (titulo, letra, lista) => (lista.length ? `<optgroup label="${titulo}">${lista.map((e) => `<option value="${letra}:${e.id}">${esc(e.nombre)}</option>`).join('')}</optgroup>` : '');
   $('a-emaus').innerHTML = grupo('Emaúses', 'e', OPC.emaus) + grupo('Proyectos', 'p', OPC.proyectos);
@@ -369,7 +424,7 @@ async function guardarActividad(e) {
     const archivos = [...$('a-archivos').files];
     const nueva = await api.post('/seguimiento/actividades', {
       [letra === 'p' ? 'proyecto_id' : 'emaus_id']: Number(id), tipo: $('a-tipo').value, fecha: $('a-fecha').value, temas: $('a-temas').value,
-      con_quien: $('a-quien').value, proximo_paso: $('a-paso').value, vence: $('a-vence').value || null,
+      con_quien: $('a-quien').value, proximo_paso: $('a-paso').value, vence: $('a-vence').value || null, agenda_id: agendaARegistrar,
     });
     modal('modal-act').hide();
     await intentar(async () => {
@@ -449,7 +504,7 @@ document.addEventListener('change', (e) => {
     await api.patch(`/seguimiento/metas/${t.dataset.meta}`, { cumplida: t.value ? t.value === 'si' : null });
     await refrescar();
   });
-  else if (t.name === 'n-para') listaDestinos();
+  else if (t.name === 'n-para') ajustarNuevo(t.value);
   else if (t.name === 'n-tipo') ajustarNuevo();
   else if (t.closest('#n-lista')) {
     if (t.classList.contains('todo-dio')) t.closest('.grupo').querySelectorAll('.dest').forEach((c) => { c.checked = t.checked; });
@@ -495,9 +550,12 @@ intentar(async () => {
   if (OPC.yo.rol === 'btu') {
     document.querySelectorAll('.solo-panel').forEach((x) => x.classList.add('hidden'));
     ver('bandeja');
+    $('ag-volver').dataset.ver = 'bandeja';
   }
   await refrescar();
   revisarAvisos();
   const enlace = location.hash.match(/^#mensaje-(\d+)$/);
   if (enlace) irMensaje(Number(enlace[1]));
+  const dia = location.hash.match(/^#agenda-(\d{4}-\d{2}-\d{2})$/);
+  if (dia) abrirAgenda(dia[1]);
 });

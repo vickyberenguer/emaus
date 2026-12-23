@@ -51,6 +51,12 @@ def de_quien(db: Session, u: Usuario, actividad_id: int | None, proyecto_id: int
         raise HTTPException(404, "Archivo no encontrado")
 
 
+def nombre_y_extension(original: str) -> tuple[str, str]:
+    nombre = re.sub(r'[\x00-\x1f"\\/]', "_", original).strip()[-200:] or "archivo"
+    extension = re.sub(r"[^a-z0-9]", "", nombre.rsplit(".", 1)[-1].lower())[:5] if "." in nombre else "bin"
+    return nombre, extension
+
+
 class AdjuntoIn(BaseModel):
     actividad_id: int | None = None
     proyecto_id: int | None = None
@@ -69,8 +75,7 @@ def pedir_subida(body: AdjuntoIn, db: Session = Depends(get_db), u: Usuario = De
         raise HTTPException(400, "Solo se pueden adjuntar imágenes, PDF, Word o Excel")
     if not 0 < body.tamano <= MAXIMO:
         raise HTTPException(400, "El archivo supera los 10 MB")
-    nombre = re.sub(r'[\x00-\x1f"\\/]', "_", body.nombre).strip()[-200:] or "archivo"
-    extension = re.sub(r"[^a-z0-9]", "", nombre.rsplit(".", 1)[-1].lower())[:5] if "." in nombre else "bin"
+    nombre, extension = nombre_y_extension(body.nombre)
     a = SegAdjunto(actividad_id=body.actividad_id, proyecto_id=body.proyecto_id, nombre=nombre,
                    clave=f"seguimiento/{uuid.uuid4().hex}.{extension}", tipo=body.tipo,
                    tamano=body.tamano, subido=False, creado_por=u.id)

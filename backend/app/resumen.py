@@ -3,11 +3,14 @@ from datetime import timedelta
 
 from sqlalchemy.orm import Session
 
-from app import correo, push
+from app import asistencia, correo, push
 from app.config import get_settings
-from app.models.seguimiento import SegVisto
+from app.models.seguimiento import SegAgenda, SegAsistencia, SegVisto
 from app.models.usuario import Usuario
 from app.routers.seguimiento import Contexto, hoy, puede_entrar
+
+
+DIAS = ["lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "domingo"]
 
 
 def pendientes_de(db: Session, u: Usuario) -> dict[str, list[str]]:
@@ -26,11 +29,31 @@ def pendientes_de(db: Session, u: Usuario) -> dict[str, list[str]]:
                 vencidas.append(f"{m.titulo} (venció el {m.vence:%d/%m})")
             elif m.vence <= ref + timedelta(days=6):  # de lunes a domingo
                 proximas.append(f"{m.titulo} (vence el {m.vence:%d/%m})")
-    return {"Sin leer": sin_leer, "Vencidas": vencidas, "Vencen esta semana": proximas}
+    return {"Reuniones y visitas de esta semana": reuniones_de(db, ctx, u),
+            "Sin leer": sin_leer, "Vencidas": vencidas, "Vencen esta semana": proximas}
+
+
+def reuniones_de(db: Session, ctx: Contexto, u: Usuario) -> list[str]:
+    """Las programadas en las que participa, o de sus Emaúses y proyectos, salvo las que dijo que no."""
+    ref = hoy()
+    no_va = {a.agenda_id for a in db.query(SegAsistencia).filter_by(mail=u.email.lower(), respuesta="no")}
+    filas = db.query(SegAgenda).filter(SegAgenda.estado == "programada",
+                                       SegAgenda.fecha.between(ref, ref + timedelta(days=6)))
+    salida = []
+    for ev in sorted(filas, key=lambda e: (e.fecha, e.hora or "")):
+        mia = (ev.creado_por == u.id or str(u.id) in (ev.participantes or "").split(",")
+               or ev.emaus_id in ctx.mios or ev.proyecto_id in ctx.mis_proyectos)
+        if not mia or ev.id in no_va:
+            continue
+        de = ctx.emaus.get(ev.emaus_id) or ctx.proyectos.get(ev.proyecto_id)
+        cuando = f"{DIAS[ev.fecha.weekday()]} {ev.fecha:%d/%m}" + (f" {ev.hora}" if ev.hora else "")
+        salida.append(f"{cuando} · {ev.titulo}" + (f" ({de.nombre})" if de else ""))
+    return salida
 
 
 def enviar_resumen(db: Session) -> dict:
     """Lo dispara una regla semanal de EventBridge. No manda nada a quien no tiene pendientes."""
+    asistencia.leer_casilla(db, espera=0)
     enviados, avisados = 0, 0
     link = f"{get_settings().app_url.rstrip('/')}/pages/seguimiento.html"
     for u in db.query(Usuario).filter(Usuario.activo == True).all():  # noqa: E712

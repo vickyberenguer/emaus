@@ -7,22 +7,22 @@ from fastapi import APIRouter, Depends, HTTPException, Response
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
-from app import correo, push
+from app import atl, correo, push
 from app.asignaciones import reconciliar
 from app.config import get_settings
 from app.database import get_db
-from app.models.btu import BtuBeca, BtuPersona
+from app.models.btu import BtuBeca
 from app.models.control import ControlRelevamiento
 from app.models.emaus import Diocesis, Emaus, ResponsableEmaus
 from app.models.espacio_educativo import EspacioEducativo, RelevamientoEE
-from app.models.establecimiento import EstablecimientoArticulado, EstablecimientoEstado
 from app.models.pastoral_pi import PastoralPI
 from app.models.relevamiento import Relevamiento
 from app.models.seguimiento import (
-    SegAccion, SegAccionEstado, SegActividad, SegAdjunto, SegAsignacion, SegContacto, SegDestino,
+    SegAccion, SegAccionEstado, SegActividad, SegAdjunto, SegAgenda, SegAsignacion, SegAsistencia, SegContacto,
+    SegCopia, SegDestino, SegMail,
     SegMensaje, SegMeta, SegPriorizacion, SegProyecto, SegRespuesta, SegVisto,
 )
-from app.models.taller import Taller
+from app.seguimiento_btu import resumen_btu
 from app.models.usuario import Usuario
 from app.routers.auth import get_current_user
 
@@ -157,6 +157,9 @@ class Contexto:
         self.destinos = defaultdict(list)
         for d in db.query(SegDestino).order_by(SegDestino.id):
             self.destinos[d.mensaje_id].append(d)
+        self.copias = defaultdict(list)  # ATL a quienes se mandó cada mensaje
+        for c in db.query(SegCopia).order_by(SegCopia.id):
+            self.copias[c.mensaje_id].append(c)
         self.mensajes = db.query(SegMensaje).order_by(SegMensaje.id.desc()).all()
 
     def autor(self, m: SegMensaje) -> str:
@@ -194,7 +197,7 @@ class Contexto:
                 candidatos = ([self.usuarios.get(i) for i in (proyecto.referente_id, proyecto.admin_id)]
                               if proyecto else [])
             else:
-                candidatos = self.referentes.get(d.emaus_id, [])
+                candidatos = [] if d.solo_atl else self.referentes.get(d.emaus_id, [])
             for u in candidatos:
                 if not u or not u.activo or u.id == m.creado_por:
                     continue
@@ -206,7 +209,7 @@ class Contexto:
     def nombre_destino(self, d: SegDestino) -> str:
         if d.emaus_id:
             e = self.emaus.get(d.emaus_id)
-            return e.nombre if e else "Emaús"
+            return (e.nombre if e else "Emaús") + (" (ATL)" if d.solo_atl else "")
         if d.proyecto_id:
             proyecto = self.proyectos.get(d.proyecto_id)
             return proyecto.nombre if proyecto else "Proyecto"
@@ -222,6 +225,8 @@ def serializar(ctx: Contexto, m: SegMensaje, respuestas, vistos) -> dict:
     return {
         "id": m.id, "tipo": m.tipo, "titulo": m.titulo, "detalle": m.detalle, "tema": m.tema,
         "vence": m.vence, "urgente": m.urgente, "solo_nacional": m.solo_nacional, "para": m.para,
+        "atl": [{"nombre": nombre(ctx.usuarios.get(c.usuario_id)), "emaus": ctx.emaus[c.emaus_id].nombre
+                 if c.emaus_id in ctx.emaus else None} for c in ctx.copias[m.id]],
         "de": ctx.autor(m), "es_mio": es_mio, "para_mi": para_mi,
         "puede_borrar": es_mio or ctx.admin, "fecha": m.creado_en,
         "sin_leer": (para_mi or es_mio) and ctx.user.id not in visto,
@@ -266,11 +271,23 @@ def aviso_externo(ctx: Contexto, m: SegMensaje, por_mail: bool) -> dict:
         enviados = correo.enviar([u.email for u in personas], f"[CORApp] {etiqueta}: {m.titulo}",
                                  f"{cuerpo}\n\nDe: {ctx.autor(m)}")
     avisados = push.avisar(ctx.db, [u.id for u in personas], f"CORApp · {etiqueta}", m.titulo, link, m.urgente)
+    destinatarios = [{"nombre": nombre(u),
+                      "telefono": re.sub(r"\D", "", u.telefono or "") or None} for u in personas]
+    atls = [ctx.usuarios[c.usuario_id] for c in ctx.copias[m.id] if c.usuario_id in ctx.usuarios]
+    a_atl, atl_pedidos = [], 0
+    if atls:
+        autor = ctx.usuarios.get(m.creado_por) or ctx.user
+        texto_atl = atl.texto_del_mail(m, ctx.autor(m))
+        if por_mail:
+            a_atl, _ = atl.avisar(ctx.db, m, atls, autor, ctx.autor(m))
+        visibles = atls if s.seguimiento_abierto else [u for u in atls if rol_de(u) == "admin"]
+        destinatarios += [{"nombre": f"{nombre(u)} (ATL)", "texto": texto_atl,
+                           "telefono": re.sub(r"\D", "", u.telefono or "") or None} for u in visibles]
+        atl_pedidos = len(atls)
     return {
         "push_enviados": avisados, "mail_configurado": correo.configurado(), "mail_pedido": por_mail,
         "mails_enviados": len(enviados), "abierto": s.seguimiento_abierto, "texto": cuerpo,
-        "personas": [{"nombre": nombre(u),
-                      "telefono": re.sub(r"\D", "", u.telefono or "") or None} for u in personas],
+        "personas": destinatarios, "atl": atl_pedidos, "atl_enviados": len(a_atl),
     }
 
 
@@ -458,7 +475,47 @@ def opciones(db: Session = Depends(get_db), u: Usuario = Depends(usuario_seg)):
         "admins": [{"id": x.id, "nombre": nombre(x)} for x in activos if rol_de(x) == "admin"],
         "referentes_todos": [{"id": x.id, "nombre": nombre(x)} for x in activos if rol_de(x) == "responsable"],
         "tipos_actividad": TIPOS_ACTIVIDAD, "roles_contacto": ROLES_CONTACTO, "temas": TEMAS,
+        "atl": [{"id": x.id, "nombre": nombre(x), "emaus_id": x.emaus_id} for x in atl.atls_de(db, {e["id"] for e in emaus})],
     }
+
+
+@router.get("/atl")
+def listar_atl(db: Session = Depends(get_db), u: Usuario = Depends(solo_admin)):
+    """Los ATL de cada Emaús activo, con el mail al que les llegan los avisos."""
+    emaus = {e.id: e.nombre for e in db.query(Emaus).filter(Emaus.activo == True)}  # noqa: E712
+    propios = atl.mails(db)
+    filas = [{"id": x.id, "nombre": nombre(x), "emaus_id": x.emaus_id, "emaus": emaus[x.emaus_id],
+              "ingreso": x.email, "mail": propios.get(x.id), "telefono": x.telefono}
+             for x in atl.atls_de(db, set(emaus))]
+    con_atl = {f["emaus_id"] for f in filas}
+    return {"atl": sorted(filas, key=lambda f: (f["emaus"].lower(), f["nombre"].lower())),
+            "sin_atl": sorted(n for i, n in emaus.items() if i not in con_atl)}
+
+
+class AtlIn(BaseModel):
+    mail: str | None = None  # vacío: usar el mail con el que ingresa
+    telefono: str | None = None
+
+
+@router.put("/atl/{usuario_id}", status_code=204)
+def guardar_atl(usuario_id: int, body: AtlIn, db: Session = Depends(get_db), u: Usuario = Depends(solo_admin)):
+    x = db.get(Usuario, usuario_id)
+    if not x or rol_de(x) != "atl":
+        raise HTTPException(404, "ATL no encontrado")
+    mail = (body.mail or "").strip().lower()
+    if mail and not re.fullmatch(r"[^@\s<>\"',;:]+@[^@\s<>\"',;:]+\.[a-z]{2,}", mail):
+        raise HTTPException(400, "Ese mail no parece válido")
+    fila = db.get(SegMail, x.id)
+    if mail and mail != x.email.lower():
+        if not fila:
+            fila = SegMail(usuario_id=x.id)
+            db.add(fila)
+        fila.mail = mail[:200]
+    elif fila:
+        db.delete(fila)
+    x.telefono = texto(body.telefono, 30)
+    db.commit()
+    return Response(status_code=204)
 
 
 @router.get("/panel")
@@ -466,6 +523,47 @@ def panel(db: Session = Depends(get_db), u: Usuario = Depends(usuario_panel)):
     ctx = Contexto(db, u)
     activos = {i for i, e in ctx.emaus.items() if e.activo}
     return resumen_emaus(db, ctx, mis_emaus_ids(db, u) & activos)
+
+
+def ids_de(valor: str | None) -> list[int]:
+    return [int(x) for x in (valor or "").split(",") if x]
+
+
+def mails_de(valor: str | None) -> list[str]:
+    return [x for x in (valor or "").split(",") if x]
+
+
+def asistencia_de(ctx: Contexto, ev: SegAgenda, participantes: list[int]) -> list[dict]:
+    """Participantes e invitados, con lo que contestó cada uno."""
+    avisados = mails_de(ev.invitados_avisados)
+    respuestas = {a.mail: a.respuesta for a in ctx.db.query(SegAsistencia).filter_by(agenda_id=ev.id)}
+    personas = [(nombre(ctx.usuarios[i]), ctx.usuarios[i].email.lower()) for i in participantes if i in ctx.usuarios]
+    personas += [(x, x) for x in mails_de(ev.invitados) if x not in {m for _, m in personas}]
+    return [{"nombre": n, "invitado": m in avisados, "respuesta": respuestas.get(m)} for n, m in personas]
+
+
+def evento(ctx: Contexto, ev: SegAgenda) -> dict:
+    espacio = None
+    if ev.emaus_id:
+        e = ctx.emaus.get(ev.emaus_id)
+        espacio = e.nombre if e else None
+    elif ev.proyecto_id:
+        p = ctx.proyectos.get(ev.proyecto_id)
+        espacio = p.nombre if p else None
+    participantes = ids_de(ev.participantes)
+    return {
+        "id": ev.id, "clase": "reunion", "tipo": ev.tipo, "titulo": ev.titulo,
+        "fecha": ev.fecha.isoformat(), "hora": ev.hora, "duracion_min": ev.duracion_min,
+        "lugar": ev.lugar, "detalle": ev.detalle, "emaus_id": ev.emaus_id, "proyecto_id": ev.proyecto_id,
+        "espacio": espacio, "participantes": participantes, "invitados": ", ".join(mails_de(ev.invitados)),
+        "con": asistencia_de(ctx, ev, participantes),
+        "estado": "hecha" if ev.estado == "hecha" else "sin registrar" if ev.fecha < hoy() else "programada",
+        "puede_editar": (ctx.admin or ev.creado_por == ctx.user.id) and ev.estado == "programada",
+        "destinos": [{
+            "espacio": f"e:{ev.emaus_id}" if ev.emaus_id else f"p:{ev.proyecto_id}" if ev.proyecto_id else None,
+            "personas": sorted({ev.creado_por, *participantes}), "cumplido": ev.estado == "hecha",
+        }],
+    }
 
 
 def seguimiento_de(db: Session, ctx: Contexto, campo: str, valor: int) -> dict:
@@ -483,6 +581,9 @@ def seguimiento_de(db: Session, ctx: Contexto, campo: str, valor: int) -> dict:
             "puede_borrar": ctx.admin or a.creado_por == ctx.user.id,
         } for a in actividades],
         "mensajes": mensajes_de(db, ctx, lambda m: any(getattr(d, campo) == valor for d in ctx.destinos[m.id])),
+        "programado": [evento(ctx, ev) for ev in db.query(SegAgenda)
+                       .filter(getattr(SegAgenda, campo) == valor, SegAgenda.estado == "programada")
+                       .order_by(SegAgenda.fecha, SegAgenda.hora)],
         "contactos": [{"id": c.id, "nombre": c.nombre, "rol": c.rol, "telefono": c.telefono, "mail": c.mail}
                       for c in db.query(SegContacto)
                       .filter(getattr(SegContacto, campo) == valor, SegContacto.activo == True)  # noqa: E712
@@ -511,21 +612,13 @@ def ficha(emaus_id: int, db: Session = Depends(get_db), u: Usuario = Depends(usu
     ultimo = (db.query(Relevamiento).filter_by(emaus_id=emaus_id)
               .order_by(Relevamiento.anio.desc(), Relevamiento.semestre.desc()).first())
     asistentes = {}
-    talleres, establecimientos, pi = [], [], None
+    pi = None
     if ultimo:
         campos = ["0_6", "7_14", "15_24", "25_35", "35_50", "mas_50"]
         for r in db.query(RelevamientoEE).filter_by(relevamiento_id=ultimo.id):
             valores = [getattr(r, f"asistentes_{c}") for c in campos]
             if any(v is not None for v in valores):
                 asistentes[r.espacio_educativo_id] = sum(v or 0 for v in valores)
-        talleres = [{"eje": t.eje, "tematica": t.tematica, "participantes": t.cantidad_participantes}
-                    for t in db.query(Taller).filter_by(relevamiento_id=ultimo.id)]
-        establecimientos = [
-            {"nombre": est.nombre, "localidad": est.localidad}
-            for _, est in db.query(EstablecimientoArticulado, EstablecimientoEstado)
-            .join(EstablecimientoEstado,
-                  EstablecimientoEstado.id == EstablecimientoArticulado.establecimiento_id)
-            .filter(EstablecimientoArticulado.relevamiento_id == ultimo.id)]
         p = db.query(PastoralPI).filter_by(relevamiento_id=ultimo.id).first()
         if p:
             pi = {"Comunidades": p.comunidades_total, "Capacitadoras": p.capacitadoras,
@@ -537,21 +630,13 @@ def ficha(emaus_id: int, db: Session = Depends(get_db), u: Usuario = Depends(usu
            for e in db.query(EspacioEducativo).filter_by(emaus_id=emaus_id, activo=True)
            .order_by(EspacioEducativo.nombre)]
 
-    becas = [{"nombre": p.apellido_nombres, "carrera": b.carrera, "estado": b.estado,
-              "certificado": b.certificado_estado, "espacio": b.espacio_educativo}
-             for b, p in db.query(BtuBeca, BtuPersona)
-             .join(BtuPersona, BtuPersona.id == BtuBeca.persona_id)
-             .filter(BtuBeca.emaus_id == emaus_id, BtuBeca.anio == ref.year)
-             .order_by(BtuPersona.apellido_nombres)]
-
     return {
         "resumen": resumen_emaus(db, ctx, {emaus_id})[0],
         **seguimiento_de(db, ctx, "emaus_id", emaus_id),
         "historial": historial(db, ctx, emaus_id),
         "acciones": acciones_del_semestre(acciones, estados, emaus_id, ref),
         "relevamiento": {"periodo": f"{ultimo.semestre.value if hasattr(ultimo.semestre, 'value') else ultimo.semestre}º semestre {ultimo.anio}"} if ultimo else None,
-        "espacios": ees, "talleres": talleres, "establecimientos": establecimientos,
-        "pastoral": pi, "becas": becas,
+        "espacios": ees, "pastoral": pi, "btu": resumen_btu(db, emaus_id, ref),
     }
 
 
@@ -572,7 +657,9 @@ class MensajeIn(BaseModel):
     vence: date | None = None
     urgente: bool = False
     solo_nacional: bool = False
-    para: str
+    para: str = "algunos"
+    paras: list[str] = []  # varios grupos a la vez; si viene vacío vale `para`
+    atl_ids: list[int] = []
     emaus_ids: list[int] = []
     proyecto_ids: list[int] = []
     usuario_ids: list[int] = []
@@ -593,39 +680,74 @@ def crear_mensaje(db: Session, u: Usuario, body: MensajeIn) -> SegMensaje:
     equipo = {x.id for x in db.query(Usuario).filter(Usuario.activo == True)  # noqa: E712
               if rol_de(x) in ("admin", "btu")}
 
+    paras = list(dict.fromkeys(body.paras or [body.para]))
+    grupos = {"todos", "algunos", "referentes", "personas", "atl_emaus", "atl_todos", "atl_algunos"}
+    solo_admin_ = {"todos", "referentes", "atl_todos"}
+    if not set(paras) <= grupos or (rol != "admin" and solo_admin_ & set(paras)):
+        raise HTTPException(403, "No podés mandar a ese grupo")
+
     emaus_ids, usuario_ids, proyecto_ids = [], [], []
-    if body.para == "todos" and rol == "admin":
+    permitidos_emaus = activos & mis_emaus_ids(db, u)
+    if "todos" in paras:
         emaus_ids = sorted(activos)
-    elif body.para == "referentes" and rol == "admin":
-        usuario_ids = sorted(ids_ref - {u.id})
-    elif body.para == "algunos":
-        permitidos = activos & mis_emaus_ids(db, u)
-        emaus_ids = [i for i in dict.fromkeys(body.emaus_ids) if i in permitidos]
+    if "algunos" in paras:
+        emaus_ids += [i for i in body.emaus_ids if i in permitidos_emaus]
         mios = mis_proyectos_ids(db, u)
         proyecto_ids = [i for i in dict.fromkeys(body.proyecto_ids) if i in mios]
-    elif body.para == "personas":
+    if "referentes" in paras:
+        usuario_ids += sorted(ids_ref - {u.id})
+    if "personas" in paras:
         permitidos = equipo if rol == "responsable" else equipo | ids_ref
         # uno puede asignarse tareas y alertas; una novedad propia no informa a nadie
         permitidos = permitidos - {u.id} if body.tipo == "novedad" else permitidos | {u.id}
-        usuario_ids = [i for i in dict.fromkeys(body.usuario_ids) if i in permitidos]
-    else:
-        raise HTTPException(403, "No podés mandar a ese grupo")
-    if not emaus_ids and not usuario_ids and not proyecto_ids:
-        raise HTTPException(400, "Elegí para quién es")
+        usuario_ids += [i for i in body.usuario_ids if i in permitidos]
+    emaus_ids, usuario_ids = list(dict.fromkeys(emaus_ids)), list(dict.fromkeys(usuario_ids))
 
+    atls = []
+    if any(x.startswith("atl_") for x in paras):
+        disponibles = atl.atls_de(db, permitidos_emaus)
+        de_emaus = set(emaus_ids if "todos" in paras else
+                       (i for i in body.emaus_ids if i in permitidos_emaus))
+        if "atl_todos" in paras:
+            atls = disponibles
+        else:
+            if "atl_emaus" in paras and not de_emaus:
+                raise HTTPException(400, "Elegí los Emaúses para saber a qué ATL mandarlo")
+            atls = [a for a in disponibles if ("atl_emaus" in paras and a.emaus_id in de_emaus)
+                    or ("atl_algunos" in paras and a.id in body.atl_ids)]
+        if not atls:
+            raise HTTPException(400, "No hay ningún ATL cargado para lo que elegiste")
+    # un ATL de un Emaús que no está en la lista: la parte queda en ese Emaús, sin avisar al referente
+    solo_atl = [i for i in dict.fromkeys(a.emaus_id for a in atls) if i not in emaus_ids]
+    if not emaus_ids and not usuario_ids and not proyecto_ids and not solo_atl:
+        raise HTTPException(400, "Elegí para quién es")
+    solo_nacional = body.solo_nacional and rol != "responsable"
+    if solo_nacional and atls:
+        raise HTTPException(400, "Lo marcado \"solo equipo nacional\" no se manda a los ATL")
+
+    principales = [x for x in paras if not x.startswith("atl_")]
     m = SegMensaje(
         tipo=body.tipo, titulo=titulo, detalle=texto(body.detalle, 4000),
         tema=body.tema if body.tema in TEMAS else "Otro",
         vence=body.vence if body.tipo == "tarea" else None, urgente=body.urgente,
-        solo_nacional=body.solo_nacional and rol != "responsable", para=body.para,
+        solo_nacional=solo_nacional,
+        para="atl" if not principales else principales[0] if len(principales) == 1 else "varios",
         creado_por=u.id, creado_en=ahora(),
     )
     db.add(m)
     db.flush()
-    asignado = texto(body.asignado, 200) if body.tipo == "tarea" and len(emaus_ids) + len(proyecto_ids) == 1 else None
-    db.add_all([SegDestino(mensaje_id=m.id, emaus_id=i, asignado=asignado) for i in emaus_ids])
-    db.add_all([SegDestino(mensaje_id=m.id, proyecto_id=i, asignado=asignado) for i in proyecto_ids])
+    partes = len(emaus_ids) + len(proyecto_ids) + len(solo_atl)
+    escrito = texto(body.asignado, 200) if body.tipo == "tarea" and partes == 1 else None
+
+    def a_cargo(emaus_id: int) -> str | None:
+        nombres = [f"{nombre(a)} (ATL)" for a in atls if a.emaus_id == emaus_id] if body.tipo == "tarea" else []
+        return ", ".join(([escrito] if escrito else []) + nombres)[:200] or None
+
+    db.add_all([SegDestino(mensaje_id=m.id, emaus_id=i, asignado=a_cargo(i)) for i in emaus_ids])
+    db.add_all([SegDestino(mensaje_id=m.id, emaus_id=i, asignado=a_cargo(i), solo_atl=True) for i in solo_atl])
+    db.add_all([SegDestino(mensaje_id=m.id, proyecto_id=i, asignado=escrito) for i in proyecto_ids])
     db.add_all([SegDestino(mensaje_id=m.id, usuario_id=i) for i in usuario_ids])
+    db.add_all([SegCopia(mensaje_id=m.id, usuario_id=a.id, emaus_id=a.emaus_id) for a in atls])
     db.add(SegVisto(mensaje_id=m.id, usuario_id=u.id))
     db.commit()
     return m
@@ -699,7 +821,7 @@ def borrar_mensaje(mensaje_id: int, db: Session = Depends(get_db), u: Usuario = 
     ctx, m = mensaje_visible(db, u, mensaje_id)
     if not (ctx.admin or m.creado_por == u.id):
         raise HTTPException(403, "Solo quien lo creó o coordinación puede borrarlo")
-    for modelo in (SegDestino, SegRespuesta, SegVisto):
+    for modelo in (SegDestino, SegRespuesta, SegVisto, SegCopia):
         db.query(modelo).filter(modelo.mensaje_id == m.id).delete()
     db.delete(m)
     db.commit()
@@ -719,6 +841,7 @@ class ActividadIn(BaseModel):
     con_quien: str | None = None
     proximo_paso: str | None = None
     vence: date | None = None
+    agenda_id: int | None = None  # la reunión o visita programada que se está registrando
 
 
 @router.post("/actividades", status_code=201)
@@ -733,6 +856,10 @@ def nueva_actividad(body: ActividadIn, db: Session = Depends(get_db), u: Usuario
                      con_quien=texto(body.con_quien, 300), creado_por=u.id)
     db.add(a)
     db.commit()
+    ev = db.get(SegAgenda, body.agenda_id) if body.agenda_id else None
+    if ev and ev.estado == "programada" and (ev.emaus_id, ev.proyecto_id) == (a.emaus_id, a.proyecto_id):
+        ev.estado, ev.actividad_id = "hecha", a.id
+        db.commit()
     if texto(body.proximo_paso, 200):
         crear_mensaje(db, u, MensajeIn(tipo="tarea", titulo=body.proximo_paso, para="algunos",
                                        emaus_ids=[body.emaus_id] if body.emaus_id else [],
@@ -751,6 +878,8 @@ def borrar_actividad(actividad_id: int, db: Session = Depends(get_db), u: Usuari
         raise HTTPException(403, "Solo quien la cargó o coordinación puede borrarla")
     for adjunto in db.query(SegAdjunto).filter_by(actividad_id=a.id):
         adjunto.actividad_id = None  # el archivo queda sin referencia
+    for ev in db.query(SegAgenda).filter_by(actividad_id=a.id):
+        ev.estado, ev.actividad_id = "programada", None
     db.delete(a)
     db.commit()
     return Response(status_code=204)
