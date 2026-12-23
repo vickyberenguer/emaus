@@ -30,6 +30,7 @@ class UsuarioCreate(BaseModel):
     nombre: str
     apellido: str
     email: str
+    telefono: str | None = None
     password: str
     rol: str  # atl | responsable | admin
     emaus_id: int | None = None
@@ -39,6 +40,7 @@ class UsuarioUpdate(BaseModel):
     nombre: str | None = None
     apellido: str | None = None
     email: str | None = None
+    telefono: str | None = None
     password: str | None = None
     rol: str | None = None
     emaus_id: int | None = None
@@ -50,6 +52,7 @@ class UsuarioResponse(BaseModel):
     nombre: str
     apellido: str
     email: str
+    telefono: str | None = None
     rol: str
     activo: bool
     emaus_id: int | None
@@ -69,6 +72,13 @@ class EmausResponse(BaseModel):
 
     class Config:
         from_attributes = True
+
+
+def _limpiar_telefono(valor: str | None) -> str | None:
+    valor = (valor or "").strip() or None
+    if valor and len(valor) > 30:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="El teléfono es demasiado largo")
+    return valor
 
 
 @router.get("/emaus", response_model=list[EmausResponse])
@@ -97,6 +107,7 @@ def crear_usuario(body: UsuarioCreate, db: Session = Depends(get_db)):
         nombre=body.nombre,
         apellido=body.apellido,
         email=body.email.lower().strip(),
+        telefono=_limpiar_telefono(body.telefono),
         password_hash=hash_password(body.password),
         rol=RolEnum(body.rol),
         emaus_id=body.emaus_id,
@@ -121,6 +132,8 @@ def actualizar_usuario(usuario_id: int, body: UsuarioUpdate, db: Session = Depen
         usuario.rol = RolEnum(data.pop("rol"))
     if "email" in data and data["email"]:
         data["email"] = data["email"].lower().strip()
+    if "telefono" in data:
+        data["telefono"] = _limpiar_telefono(data["telefono"])
 
     for field, value in data.items():
         setattr(usuario, field, value)

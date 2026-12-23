@@ -21,6 +21,7 @@ class Usuario(Base):
     nombre = Column(String(100), nullable=False)
     apellido = Column(String(100), nullable=False)
     email = Column(String(200), unique=True, nullable=False, index=True)
+    telefono = Column(String(30), nullable=True)
     password_hash = Column(String(200), nullable=False)
     rol = Column(Enum(RolEnum), nullable=False)
     activo = Column(Boolean, default=True)

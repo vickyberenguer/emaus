@@ -40,6 +40,12 @@ h1, h2, h3, h4, h5, h6 { font-weight: 600; letter-spacing: -.015em; }
   line-height: 0;
 }
 
+/* En el celular, logo más chico para que entren los módulos */
+@media (max-width: 575.98px) {
+  .navbar-logo-bg { padding: 3px 4px; }
+  .navbar-logo-bg img { height: 22px !important; }
+}
+
 /* Selector de módulo en la navbar */
 .navbar-module-switcher {
   display: flex;

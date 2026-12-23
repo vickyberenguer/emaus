@@ -50,6 +50,7 @@ async function cargarUsuarios() {
     <tr>
       <td>${u.nombre} ${u.apellido}</td>
       <td>${u.email}</td>
+      <td class="text-nowrap">${u.telefono ?? '—'}</td>
       <td><span class="badge bg-light text-dark border">${u.rol === 'responsable' ? 'referente' : u.rol}</span></td>
       <td>${u.emaus_id ? (emausCache.find(e => e.id === u.emaus_id)?.nombre ?? u.emaus_id) : '—'}</td>
       <td>${u.activo ? '<span class="badge bg-success">Sí</span>' : '<span class="badge bg-secondary">No</span>'}</td>
@@ -67,6 +68,7 @@ function editarUsuario(u) {
   document.getElementById('u-nombre').value = u.nombre;
   document.getElementById('u-apellido').value = u.apellido;
   document.getElementById('u-email').value = u.email;
+  document.getElementById('u-telefono').value = u.telefono ?? '';
   document.getElementById('u-password').value = '';
   document.getElementById('u-rol').value = u.rol;
   document.getElementById('u-emaus-id').value = u.emaus_id ?? '';
@@ -91,6 +93,7 @@ document.getElementById('form-usuario').addEventListener('submit', async (e) => 
     nombre: document.getElementById('u-nombre').value,
     apellido: document.getElementById('u-apellido').value,
     email: document.getElementById('u-email').value,
+    telefono: document.getElementById('u-telefono').value,
     rol: document.getElementById('u-rol').value,
     emaus_id: emausId ? parseInt(emausId) : null,
   };

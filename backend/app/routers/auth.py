@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Response, status
 from fastapi.security import OAuth2PasswordBearer, OAuth2PasswordRequestForm
 from sqlalchemy.orm import Session
 from jose import JWTError, jwt
@@ -30,6 +30,11 @@ class TokenResponse(BaseModel):
 class TokenData(BaseModel):
     user_id: int
     rol: str
+
+
+class CambiarPasswordRequest(BaseModel):
+    actual: str
+    nueva: str
 
 
 # --- Helpers ---
@@ -110,3 +115,27 @@ def login(
         nombre=f"{user.nombre} {user.apellido}".strip(),
         emaus_id=user.emaus_id,
     )
+
+
+@router.post("/cambiar-password", status_code=status.HTTP_204_NO_CONTENT)
+def cambiar_password(
+    body: CambiarPasswordRequest,
+    current_user: Usuario = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Cada usuario cambia su propia contraseña. Devuelve 400 (no 401) para no cerrar la sesión."""
+    error = None
+    if not verify_password(body.actual, current_user.password_hash):
+        error = "La contraseña actual no es correcta"
+    elif len(body.nueva) < 8:
+        error = "La contraseña nueva tiene que tener al menos 8 caracteres"
+    elif len(body.nueva.encode()) > 72:
+        error = "La contraseña nueva es demasiado larga"
+    elif body.nueva == body.actual:
+        error = "La contraseña nueva tiene que ser distinta de la actual"
+    if error:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=error)
+
+    current_user.password_hash = hash_password(body.nueva)
+    db.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)

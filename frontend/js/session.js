@@ -15,12 +15,72 @@ const session = {
     window.location.href = '/index.html';
   },
 
+  cambiarPassword() {
+    let modal = document.getElementById('modal-password');
+    if (!modal) {
+      const campo = (id, texto, tipo) => `
+        <label class="form-label small fw-semibold" for="${id}">${texto}</label>
+        <input type="password" class="form-control mb-3" id="${id}" required autocomplete="${tipo}">`;
+      document.body.insertAdjacentHTML('beforeend', `
+        <div class="modal fade" id="modal-password" tabindex="-1" aria-hidden="true">
+          <div class="modal-dialog modal-sm">
+            <form class="modal-content">
+              <div class="modal-header">
+                <h6 class="modal-title">Cambiar contraseña</h6>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Cerrar"></button>
+              </div>
+              <div class="modal-body">
+                ${campo('pw-actual', 'Contraseña actual', 'current-password')}
+                ${campo('pw-nueva', 'Contraseña nueva (mínimo 8)', 'new-password')}
+                ${campo('pw-repetir', 'Repetir la nueva', 'new-password')}
+                <div id="pw-aviso" class="small" role="alert"></div>
+              </div>
+              <div class="modal-footer">
+                <button type="submit" class="btn btn-primary btn-sm">Guardar</button>
+              </div>
+            </form>
+          </div>
+        </div>`);
+      modal = document.getElementById('modal-password');
+      const form = modal.querySelector('form');
+      const aviso = modal.querySelector('#pw-aviso');
+      const boton = form.querySelector('[type=submit]');
+      const avisar = (texto, clase) => {
+        aviso.textContent = texto;
+        aviso.className = `small ${clase}`;
+      };
+      form.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const nueva = form.querySelector('#pw-nueva').value;
+        if (nueva !== form.querySelector('#pw-repetir').value) {
+          avisar('Las dos contraseñas nuevas no coinciden', 'text-danger');
+          return;
+        }
+        boton.disabled = true;
+        try {
+          await api.post('/auth/cambiar-password', { actual: form.querySelector('#pw-actual').value, nueva });
+          form.reset();
+          avisar('Contraseña cambiada. Usala la próxima vez que ingreses.', 'text-success');
+        } catch (err) {
+          avisar(err.message, 'text-danger');
+        } finally {
+          boton.disabled = false;
+        }
+      });
+      modal.addEventListener('hidden.bs.modal', () => { form.reset(); avisar('', ''); });
+    }
+    bootstrap.Modal.getOrCreateInstance(modal).show();
+  },
+
   pintarNavbar(tituloSeccion) {
     const el = document.getElementById('navbar-info');
     if (el) {
       el.innerHTML = `
-        <span class="text-white-50 small me-3">${tituloSeccion}</span>
-        <span class="text-white small me-3"><i class="bi bi-person-circle"></i> ${this.nombre() || ''}</span>
+        <span class="text-white-50 small me-3 d-none d-md-inline">${tituloSeccion}</span>
+        <span class="text-white small me-3 d-none d-sm-inline"><i class="bi bi-person-circle"></i> ${this.nombre() || ''}</span>
+        <button class="btn btn-sm btn-outline-light me-2" onclick="session.cambiarPassword()" title="Cambiar contraseña">
+          <i class="bi bi-key"></i> <span class="d-none d-md-inline">Contraseña</span>
+        </button>
         <button class="btn btn-sm btn-outline-light" onclick="session.logout()">
           <i class="bi bi-box-arrow-right"></i> Salir
         </button>`;
