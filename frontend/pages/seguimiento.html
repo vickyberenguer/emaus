@@ -12,6 +12,8 @@
   <link rel="stylesheet" href="/css/main.css">
   <link rel="icon" type="image/x-icon" href="/favicon.ico">
   <link rel="apple-touch-icon" href="/img/apple-touch-icon.png">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css">
   <style>
     .dot { display:inline-block; width:.7rem; height:.7rem; border-radius:50%; margin-right:.4rem; background:#adb5bd; }
     .dot.rojo { background:#c0392b; } .dot.amarillo { background:#e8a400; } .dot.verde { background:#2e8b57; }
@@ -67,6 +69,8 @@
         <button class="btn btn-sm btn-primary" onclick="nuevaActividad()"><i class="bi bi-plus-lg"></i> Registrar actividad</button>
         <button class="btn btn-sm btn-outline-primary solo-admin" data-ver="acciones"><i class="bi bi-calendar3"></i> Acciones mensuales</button>
         <button class="btn btn-sm btn-outline-primary" onclick="exportar()"><i class="bi bi-file-earmark-excel"></i> Exportar</button>
+        <select class="form-select form-select-sm w-auto" id="p-diocesis" aria-label="Informe de diócesis"></select>
+        <button class="btn btn-sm btn-outline-secondary" onclick="activarAvisos()"><i class="bi bi-bell"></i> Activar avisos</button>
       </div>
     </div>
     <div class="row g-2 mb-3" id="p-kpis"></div>
@@ -76,9 +80,20 @@
         <tbody id="filas"></tbody>
       </table>
     </div></div>
+    <div class="d-flex gap-2 align-items-center mt-4 mb-2">
+      <h5 class="mb-0">Proyectos</h5>
+      <button class="btn btn-sm btn-primary ms-auto solo-admin" onclick="editarProyecto()"><i class="bi bi-plus-lg"></i> Nuevo proyecto</button>
+    </div>
+    <div class="card border-0 shadow-sm"><div class="table-responsive">
+      <table class="table table-hover align-middle mb-0">
+        <thead><tr class="small text-muted"><th>Proyecto</th><th>Referente</th><th>Priorizaciones</th><th>Estado</th><th>Última actividad</th><th>Tareas</th><th>Próxima etapa</th></tr></thead>
+        <tbody id="pr-filas"></tbody>
+      </table>
+    </div></div>
   </section>
 
   <section id="vista-ficha" class="hidden"></section>
+
 
   <!-- BANDEJA -->
   <section id="vista-bandeja" class="hidden">
@@ -153,11 +168,12 @@
   <div class="modal-dialog modal-dialog-scrollable"><form class="modal-content" id="form-act">
     <div class="modal-header"><h6 class="modal-title">Registrar actividad</h6><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Cerrar"></button></div>
     <div class="modal-body">
-      <label class="form-label small" for="a-emaus">Emaús</label><select class="form-select mb-2" id="a-emaus" required></select>
+      <label class="form-label small" for="a-emaus">Emaús o proyecto</label><select class="form-select mb-2" id="a-emaus" required></select>
       <label class="form-label small" for="a-tipo">Tipo</label><select class="form-select mb-2" id="a-tipo"></select>
       <label class="form-label small" for="a-fecha">Fecha</label><input type="date" class="form-control mb-2" id="a-fecha" required>
       <label class="form-label small" for="a-quien">Con quién</label><input class="form-control mb-2" id="a-quien" maxlength="300" placeholder="Nombres o roles">
       <label class="form-label small" for="a-temas">Temas y acuerdos</label><textarea class="form-control mb-2" id="a-temas" rows="4" maxlength="8000" required placeholder="Si fue por WhatsApp, podés pegar el resumen de los audios"></textarea>
+      <div id="a-archivos-caja" class="mb-2"><label class="form-label small" for="a-archivos">Capturas o archivos (hasta 10 MB cada uno)</label><input type="file" class="form-control" id="a-archivos" multiple accept="image/*,.pdf,.docx,.xlsx"></div>
       <label class="form-label small" for="a-paso">Próximo paso (crea una tarea)</label><input class="form-control mb-2" id="a-paso" maxlength="200" placeholder="Opcional">
       <label class="form-label small" for="a-vence">Fecha límite</label><input type="date" class="form-control" id="a-vence">
       <div class="alert alert-danger py-2 small mt-2 mb-0 hidden" id="a-error"></div>
@@ -180,6 +196,45 @@
   </form></div>
 </div>
 
+<!-- UBICACIÓN DE UN ESPACIO EDUCATIVO -->
+<div class="modal fade" id="modal-ubi" tabindex="-1" aria-hidden="true">
+  <div class="modal-dialog modal-lg"><div class="modal-content">
+    <div class="modal-header"><h6 class="modal-title">Ubicación · <span id="u-nombre"></span></h6><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Cerrar"></button></div>
+    <div class="modal-body">
+      <div class="input-group input-group-sm mb-2"><input class="form-control" id="u-texto" maxlength="1000" placeholder="Link de Google Maps o coordenadas"><button type="button" class="btn btn-outline-primary" id="u-buscar">Usar</button><button type="button" class="btn btn-outline-secondary" id="u-gps"><i class="bi bi-crosshair"></i> Estoy acá</button></div>
+      <div id="u-mapa" style="height:20rem"></div>
+      <div class="small text-muted pt-2" id="u-aviso"></div>
+    </div>
+    <div class="modal-footer"><button type="button" class="btn btn-sm btn-primary" id="u-guardar">Guardar el punto</button></div>
+  </div></div>
+</div>
+
+<!-- PROYECTO -->
+<div class="modal fade" id="modal-proy" tabindex="-1" aria-hidden="true">
+  <div class="modal-dialog modal-lg modal-dialog-scrollable"><form class="modal-content" id="form-proy">
+    <div class="modal-header"><h6 class="modal-title">Proyecto</h6><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Cerrar"></button></div>
+    <div class="modal-body">
+      <label class="form-label small" for="pj-nombre">Nombre</label><input class="form-control mb-2" id="pj-nombre" maxlength="200" required>
+      <div class="row g-2 mb-2">
+        <div class="col-md-6"><label class="form-label small" for="pj-diocesis">Diócesis <a href="#" id="pj-mas-diocesis">+ sin Emaús</a></label><select class="form-select" id="pj-diocesis" required></select></div>
+        <div class="col-md-6"><label class="form-label small" for="pj-referente">Referente que lo sigue</label><select class="form-select" id="pj-referente"></select></div>
+      </div>
+      <label class="form-label small">Priorizaciones <a href="#" id="pj-mas-prio">+ nueva</a></label><div class="mb-2" id="pj-prio"></div>
+      <div class="row g-2 mb-2">
+        <div class="col-md-4"><label class="form-label small" for="pj-estado">Estado</label><select class="form-select" id="pj-estado"></select></div>
+        <div class="col-md-4"><label class="form-label small" for="pj-inicio">Inicio</label><input type="date" class="form-control" id="pj-inicio"></div>
+        <div class="col-md-4"><label class="form-label small" for="pj-fin">Fin</label><input type="date" class="form-control" id="pj-fin"></div>
+        <div class="col-md-4"><label class="form-label small" for="pj-local">Responsable local</label><input class="form-control" id="pj-local" maxlength="200"></div>
+        <div class="col-md-4"><label class="form-label small" for="pj-presupuesto">Presupuesto</label><input class="form-control" id="pj-presupuesto" maxlength="100"></div>
+        <div class="col-md-4"><label class="form-label small" for="pj-participantes">Participantes</label><input type="number" min="0" max="100000" class="form-control" id="pj-participantes"></div>
+      </div>
+      <label class="form-label small" for="pj-descripcion">Descripción</label><textarea class="form-control" id="pj-descripcion" rows="3" maxlength="8000"></textarea>
+      <div class="alert alert-danger py-2 small mt-2 mb-0 hidden" id="pj-error"></div>
+    </div>
+    <div class="modal-footer"><button class="btn btn-sm btn-primary">Guardar</button></div>
+  </form></div>
+</div>
+
 <!-- AVISO FUERA DE LA PLATAFORMA -->
 <div class="modal fade" id="modal-aviso" tabindex="-1" aria-hidden="true">
   <div class="modal-dialog"><div class="modal-content">
@@ -193,6 +248,10 @@
 <script src="/js/env.js"></script>
 <script src="/js/api.js"></script>
 <script src="/js/session.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="/js/seguimiento-ee.js"></script>
+<script src="/js/seguimiento-proyectos.js"></script>
+<script src="/js/seguimiento-extras.js"></script>
 <script src="/js/seguimiento.js"></script>
 </body>
 </html>

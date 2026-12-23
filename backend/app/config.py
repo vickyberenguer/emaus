@@ -33,6 +33,8 @@ class Settings(BaseSettings):
     # Alternativa sin contraseña de aplicación: script publicado en la cuenta (apps_script_correo.gs)
     mail_script_url: str = ""
     mail_script_token: str = ""
+    # Bucket propio para adjuntos de Seguimiento (vacío = adjuntos desactivados)
+    s3_bucket_adjuntos: str = ""
 
     # Google / Drive (opcionales — solo las usa el scraper, no el backend)
     gcp_service_account_json_path: str = ""

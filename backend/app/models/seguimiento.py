@@ -1,5 +1,5 @@
-"""Módulo Seguimiento (migración 026): actividades, mensajes, contactos, metas y acciones."""
-from sqlalchemy import Column, Integer, SmallInteger, String, Boolean, Date, DateTime, Text
+"""Módulo Seguimiento (migraciones 026 y 027)."""
+from sqlalchemy import Column, Integer, SmallInteger, String, Boolean, Date, DateTime, Float, Text
 from sqlalchemy.sql import func
 from app.database import Base
 
@@ -8,7 +8,8 @@ class SegActividad(Base):
     __tablename__ = "seg_actividad"
 
     id = Column(Integer, primary_key=True)
-    emaus_id = Column(Integer, nullable=True, index=True)  # null queda para proyectos
+    emaus_id = Column(Integer, nullable=True, index=True)  # null si es de un proyecto
+    proyecto_id = Column(Integer, nullable=True, index=True)
     tipo = Column(String(30), nullable=False)
     fecha = Column(Date, nullable=False)
     con_quien = Column(String(300))
@@ -34,13 +35,14 @@ class SegMensaje(Base):
 
 
 class SegDestino(Base):
-    """Una parte del mensaje: de un Emaús o de una persona. Cada una se cumple por separado."""
+    """Una parte del mensaje: de un Emaús, un proyecto o una persona. Cada una se cumple por separado."""
     __tablename__ = "seg_destino"
 
     id = Column(Integer, primary_key=True)
     mensaje_id = Column(Integer, nullable=False, index=True)
     emaus_id = Column(Integer, nullable=True, index=True)
     usuario_id = Column(Integer, nullable=True, index=True)
+    proyecto_id = Column(Integer, nullable=True, index=True)
     asignado = Column(String(200))  # persona de Contactos a cargo de la tarea
     cumplido = Column(Boolean, nullable=False, default=False)  # hecha (tarea) o resuelta (alerta)
     cumplido_por = Column(Integer)
@@ -68,7 +70,8 @@ class SegContacto(Base):
     __tablename__ = "seg_contacto"
 
     id = Column(Integer, primary_key=True)
-    emaus_id = Column(Integer, nullable=False, index=True)
+    emaus_id = Column(Integer, nullable=True, index=True)
+    proyecto_id = Column(Integer, nullable=True, index=True)
     nombre = Column(String(200), nullable=False)
     rol = Column(String(60), nullable=False)
     telefono = Column(String(30))
@@ -80,7 +83,8 @@ class SegMeta(Base):
     __tablename__ = "seg_meta"
 
     id = Column(Integer, primary_key=True)
-    emaus_id = Column(Integer, nullable=False, index=True)
+    emaus_id = Column(Integer, nullable=True, index=True)
+    proyecto_id = Column(Integer, nullable=True, index=True)
     anio = Column(SmallInteger, nullable=False)
     semestre = Column(String(1), nullable=False)
     texto = Column(Text, nullable=False)
@@ -109,3 +113,93 @@ class SegAccionEstado(Base):
     mes = Column(SmallInteger, primary_key=True)
     estado = Column(String(10), nullable=False)  # hecha | no_aplica
     usuario_id = Column(Integer, nullable=False)
+
+
+class SegEEUbicacion(Base):
+    """Coordenadas de un Espacio Educativo. No toca espacio_educativo: la sincronización no las pisa."""
+    __tablename__ = "seg_ee_ubicacion"
+
+    ee_id = Column(Integer, primary_key=True, autoincrement=False)
+    lat = Column(Float(53))   # null = el link no se pudo leer
+    lng = Column(Float(53))
+    fuente = Column(String(12), nullable=False)  # manual | link | planillas | aprox
+    link = Column(String(500))
+    actualizado_por = Column(Integer)
+    actualizado_en = Column(DateTime, server_default=func.now())
+
+
+class SegAsignacion(Base):
+    """Historial de referentes de cada Emaús."""
+    __tablename__ = "seg_asignacion"
+
+    id = Column(Integer, primary_key=True)
+    emaus_id = Column(Integer, nullable=False, index=True)
+    usuario_id = Column(Integer, nullable=False)
+    desde = Column(Date)  # null = desde antes de que se registrara
+    hasta = Column(Date)
+    cambiado_por = Column(Integer)
+
+
+class SegPriorizacion(Base):
+    __tablename__ = "seg_priorizacion"
+
+    id = Column(Integer, primary_key=True)
+    nombre = Column(String(80), nullable=False)
+    activa = Column(Boolean, nullable=False, default=True)
+
+
+class SegProyecto(Base):
+    __tablename__ = "seg_proyecto"
+
+    id = Column(Integer, primary_key=True)
+    diocesis_id = Column(Integer, nullable=False, index=True)
+    nombre = Column(String(200), nullable=False)
+    referente_id = Column(Integer)
+    priorizaciones = Column(String(100))  # ids separados por coma
+    responsable_local = Column(String(200))
+    inicio = Column(Date)
+    fin = Column(Date)
+    estado = Column(String(12), nullable=False, default="en curso")
+    presupuesto = Column(String(100))
+    participantes = Column(Integer)
+    descripcion = Column(Text)
+    activo = Column(Boolean, nullable=False, default=True)
+
+
+class SegHito(Base):
+    """Etapa o rendición de un proyecto, con su fecha prevista."""
+    __tablename__ = "seg_hito"
+
+    id = Column(Integer, primary_key=True)
+    proyecto_id = Column(Integer, nullable=False, index=True)
+    tipo = Column(String(10), nullable=False)  # etapa | rendicion
+    texto = Column(String(200), nullable=False)
+    fecha = Column(Date)
+    hecho = Column(Boolean, nullable=False, default=False)
+
+
+class SegAdjunto(Base):
+    """Archivo guardado en S3: de una actividad o de un proyecto."""
+    __tablename__ = "seg_adjunto"
+
+    id = Column(Integer, primary_key=True)
+    actividad_id = Column(Integer, index=True)
+    proyecto_id = Column(Integer, index=True)
+    nombre = Column(String(200), nullable=False)
+    clave = Column(String(300), nullable=False)
+    tipo = Column(String(100), nullable=False)
+    tamano = Column(Integer, nullable=False)
+    subido = Column(Boolean, nullable=False, default=False)
+    creado_por = Column(Integer, nullable=False)
+    creado_en = Column(DateTime, server_default=func.now())
+
+
+class SegPush(Base):
+    """Un teléfono o navegador que pidió avisos."""
+    __tablename__ = "seg_push"
+
+    id = Column(Integer, primary_key=True)
+    usuario_id = Column(Integer, nullable=False, index=True)
+    endpoint = Column(String(700), nullable=False, unique=True)
+    p256dh = Column(String(100), nullable=False)
+    auth = Column(String(50), nullable=False)

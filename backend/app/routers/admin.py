@@ -1,3 +1,5 @@
+import logging
+from app.asignaciones import reconciliar
 from fastapi import APIRouter, Depends, HTTPException, status, UploadFile, File
 from sqlalchemy.orm import Session
 from sqlalchemy.dialects.mysql import insert as mysql_insert
@@ -174,6 +176,15 @@ def listar_asignaciones(db: Session = Depends(get_db)):
     return resultado
 
 
+def _registrar_historial(db: Session, emaus_ids) -> None:
+    """El historial es accesorio: si falla, la asignación se guarda igual."""
+    try:
+        reconciliar(db, emaus_ids)
+    except Exception:
+        db.rollback()
+        logging.getLogger(__name__).exception("No se pudo registrar el historial de referentes")
+
+
 @router.put("/responsable-emaus/{responsable_id}", response_model=ResponsableEmausResponse)
 def actualizar_asignaciones(responsable_id: int, body: ResponsableEmausUpdate, db: Session = Depends(get_db)):
     responsable = db.query(Usuario).filter(
@@ -187,10 +198,15 @@ def actualizar_asignaciones(responsable_id: int, body: ResponsableEmausUpdate, d
         if encontrados != len(set(body.emaus_ids)):
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Alguno de los Emaús no existe")
 
+    afectados = set(body.emaus_ids) | {r.emaus_id for r in db.query(ResponsableEmaus)
+                                       .filter(ResponsableEmaus.responsable_id == responsable_id)}
+    _registrar_historial(db, afectados)  # deja anotado cómo estaba antes del cambio
+
     db.query(ResponsableEmaus).filter(ResponsableEmaus.responsable_id == responsable_id).delete()
     for emaus_id in set(body.emaus_ids):
         db.add(ResponsableEmaus(responsable_id=responsable_id, emaus_id=emaus_id))
     db.commit()
+    _registrar_historial(db, afectados)
 
     return ResponsableEmausResponse(
         responsable_id=responsable.id, nombre=responsable.nombre, apellido=responsable.apellido,

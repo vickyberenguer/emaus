@@ -18,6 +18,16 @@ def handler(event, context):
     )
     print(f"[handler] source={event.get('source','?')} is_http={is_http} keys={list(event.keys())[:8]}")
     if not is_http:
+        if event.get("tarea") == "resumen_diario":
+            from app.database import SessionLocal
+            from app.resumen import enviar_resumen
+            db = SessionLocal()
+            try:
+                result = enviar_resumen(db)
+            finally:
+                db.close()
+            print(f"[resumen] {result}")
+            return result
         from scripts.scraper_control import run_sync
         folder_id = os.getenv("DRIVE_FOLDER_ID", "")
         if not folder_id:

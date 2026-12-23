@@ -1,0 +1,47 @@
+"""Resumen diario: lo que cada persona tiene sin leer, vencido o por vencer."""
+from datetime import timedelta
+
+from sqlalchemy.orm import Session
+
+from app import correo, push
+from app.config import get_settings
+from app.models.seguimiento import SegVisto
+from app.models.usuario import Usuario
+from app.routers.seguimiento import Contexto, hoy, puede_entrar
+
+
+def pendientes_de(db: Session, u: Usuario) -> dict[str, list[str]]:
+    ctx, ref = Contexto(db, u), hoy()
+    vistos = {v.mensaje_id for v in db.query(SegVisto).filter_by(usuario_id=u.id)}
+    sin_leer, vencidas, proximas = [], [], []
+    for m in reversed(ctx.mensajes):
+        if not ctx.visible(m):
+            continue
+        para_mi = ctx.para_mi(m)
+        if para_mi and m.id not in vistos:
+            sin_leer.append(m.titulo)
+        propias = [d for d in ctx.destinos[m.id] if para_mi and ctx.es_mio_el_destino(d) and not d.cumplido]
+        if m.tipo == "tarea" and propias and m.vence:
+            if m.vence < ref:
+                vencidas.append(f"{m.titulo} (venció el {m.vence:%d/%m})")
+            elif m.vence <= ref + timedelta(days=1):
+                proximas.append(f"{m.titulo} (vence el {m.vence:%d/%m})")
+    return {"Sin leer": sin_leer, "Vencidas": vencidas, "Vencen hoy o mañana": proximas}
+
+
+def enviar_resumen(db: Session) -> dict:
+    """Lo dispara una regla diaria de EventBridge. No manda nada a quien no tiene pendientes."""
+    enviados, avisados = 0, 0
+    link = f"{get_settings().app_url.rstrip('/')}/pages/seguimiento.html"
+    for u in db.query(Usuario).filter(Usuario.activo == True).all():  # noqa: E712
+        if not puede_entrar(u):  # mientras esté cerrado, solo administradores
+            continue
+        grupos = {k: v for k, v in pendientes_de(db, u).items() if v}
+        if not grupos:
+            continue
+        total = sum(len(v) for v in grupos.values())
+        cuerpo = "\n\n".join(f"{k}:\n" + "\n".join(f"- {t}" for t in v[:15]) for k, v in grupos.items())
+        enviados += len(correo.enviar([u.email], f"[CORApp] Tus pendientes de hoy ({total})",
+                                      f"{cuerpo}\n\n{link}"))
+        avisados += push.avisar(db, [u.id], "CORApp", f"Tenés {total} pendientes", link)
+    return {"ok": True, "mails": enviados, "celulares": avisados}
