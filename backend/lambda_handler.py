@@ -18,6 +18,7 @@ def handler(event, context):
     )
     print(f"[handler] source={event.get('source','?')} is_http={is_http} keys={list(event.keys())[:8]}")
     if not is_http:
+        # el resumen se manda los lunes; el evento conserva el nombre con el que se creó la regla
         if event.get("tarea") == "resumen_diario":
             from app.database import SessionLocal
             from app.resumen import enviar_resumen

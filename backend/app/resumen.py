@@ -1,4 +1,4 @@
-"""Resumen diario: lo que cada persona tiene sin leer, vencido o por vencer."""
+"""Resumen semanal (los lunes): lo que cada persona tiene sin leer, vencido o por vencer en la semana."""
 from datetime import timedelta
 
 from sqlalchemy.orm import Session
@@ -24,13 +24,13 @@ def pendientes_de(db: Session, u: Usuario) -> dict[str, list[str]]:
         if m.tipo == "tarea" and propias and m.vence:
             if m.vence < ref:
                 vencidas.append(f"{m.titulo} (venció el {m.vence:%d/%m})")
-            elif m.vence <= ref + timedelta(days=1):
+            elif m.vence <= ref + timedelta(days=6):  # de lunes a domingo
                 proximas.append(f"{m.titulo} (vence el {m.vence:%d/%m})")
-    return {"Sin leer": sin_leer, "Vencidas": vencidas, "Vencen hoy o mañana": proximas}
+    return {"Sin leer": sin_leer, "Vencidas": vencidas, "Vencen esta semana": proximas}
 
 
 def enviar_resumen(db: Session) -> dict:
-    """Lo dispara una regla diaria de EventBridge. No manda nada a quien no tiene pendientes."""
+    """Lo dispara una regla semanal de EventBridge. No manda nada a quien no tiene pendientes."""
     enviados, avisados = 0, 0
     link = f"{get_settings().app_url.rstrip('/')}/pages/seguimiento.html"
     for u in db.query(Usuario).filter(Usuario.activo == True).all():  # noqa: E712
@@ -41,7 +41,7 @@ def enviar_resumen(db: Session) -> dict:
             continue
         total = sum(len(v) for v in grupos.values())
         cuerpo = "\n\n".join(f"{k}:\n" + "\n".join(f"- {t}" for t in v[:15]) for k, v in grupos.items())
-        enviados += len(correo.enviar([u.email], f"[CORApp] Tus pendientes de hoy ({total})",
+        enviados += len(correo.enviar([u.email], f"[CORApp] Tus pendientes de la semana ({total})",
                                       f"{cuerpo}\n\n{link}"))
         avisados += push.avisar(db, [u.id], "CORApp", f"Tenés {total} pendientes", link)
     return {"ok": True, "mails": enviados, "celulares": avisados}
