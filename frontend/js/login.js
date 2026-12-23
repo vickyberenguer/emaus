@@ -23,7 +23,7 @@ document.getElementById('login-form').addEventListener('submit', async (e) => {
     const destino = {
       atl:          '/pages/relevamiento.html',
       responsable:  '/pages/control.html',
-      admin:        '/pages/control.html',
+      admin:        '/pages/seguimiento.html',
       tablero:      '/pages/tablero.html',
       btu:          '/pages/btu.html',
     }[data.rol] || '/index.html';
