@@ -286,13 +286,17 @@ function listaDestinos(previo) {
     caja.innerHTML = [...new Set(espacios.map((e) => e.diocesis))].sort().map((dio) => `<div class="grupo mb-1"><label class="form-check d-block m-0 fw-semibold"><input type="checkbox" class="form-check-input todo-dio"> ${esc(dio)}</label><div class="ms-3">${espacios.filter((e) => e.diocesis === dio).map((e) => chk(e.v, e.t, e.v === previo)).join('')}</div></div>`).join('');
   } else if (para === 'personas') {
     const gente = OPC.yo.rol === 'responsable' ? OPC.equipo : [...OPC.equipo, ...OPC.referentes.filter((r) => r.id !== OPC.yo.id)];
-    caja.innerHTML = gente.map((p) => chk(`u:${p.id}`, p.nombre)).join('') || vacio('No hay personas.');
+    caja.innerHTML = `<div id="n-yo">${chk(`u:${OPC.yo.id}`, `Yo (${OPC.yo.nombre})`)}</div>` + gente.map((p) => chk(`u:${p.id}`, p.nombre)).join('');
   }
   ajustarNuevo();
 }
 
 function ajustarNuevo() {
-  const tipo = tipoNuevo();
+  const tipo = tipoNuevo(), yo = $('n-yo');
+  if (yo) {
+    yo.classList.toggle('hidden', tipo === 'novedad');
+    if (tipo === 'novedad') yo.querySelector('input').checked = false;
+  }
   const unSolo = tipo === 'tarea' && paraNuevo() === 'algunos' && marcados().length === 1;
   $('n-ayuda').textContent = TIPOS[tipo][3];
   $('n-vence-caja').classList.toggle('hidden', tipo !== 'tarea');
@@ -333,7 +337,7 @@ function mostrarAviso(a) {
   $('av-cuerpo').innerHTML = `
     <div class="alert alert-success py-2 small">Guardado.</div>
     ${a.abierto ? '' : '<div class="small text-muted mb-2">Vista de prueba: solo se avisa a administradores.</div>'}
-    <div class="small mb-2"><i class="bi bi-envelope"></i> ${mail}</div>
+    ${a.personas.length ? `<div class="small mb-2"><i class="bi bi-envelope"></i> ${mail}</div>` : ''}
     ${a.push_enviados ? `<div class="small mb-2"><i class="bi bi-phone"></i> Avisos al celular: ${a.push_enviados}.</div>` : ''}
     ${conTel.length ? `<div class="small mb-1">Avisar por WhatsApp:</div><div class="d-flex flex-wrap gap-2 mb-2">${conTel.map((p) => `<a class="btn btn-sm btn-success" target="_blank" rel="noopener" href="https://wa.me/${p.telefono}?text=${encodeURIComponent(a.texto)}"><i class="bi bi-whatsapp"></i> ${esc(p.nombre)}</a>`).join('')}</div>` : ''}
     ${sinTel.length ? `<div class="small text-muted">Sin teléfono cargado: ${esc(sinTel.map((p) => p.nombre).join(', '))}.</div>` : ''}
@@ -493,6 +497,7 @@ intentar(async () => {
     ver('bandeja');
   }
   await refrescar();
+  revisarAvisos();
   const enlace = location.hash.match(/^#mensaje-(\d+)$/);
   if (enlace) irMensaje(Number(enlace[1]));
 });

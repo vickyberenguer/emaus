@@ -169,7 +169,9 @@ class Contexto:
     def para_mi(self, m: SegMensaje) -> bool:
         if m.solo_nacional and rol_de(self.user) == "responsable":
             return False
-        return m.creado_por != self.user.id and any(self.es_mio_el_destino(d) for d in self.destinos[m.id])
+        if m.creado_por == self.user.id:  # lo propio es "para mí" solo si me lo asigné
+            return any(d.usuario_id == self.user.id for d in self.destinos[m.id])
+        return any(self.es_mio_el_destino(d) for d in self.destinos[m.id])
 
     def visible(self, m: SegMensaje) -> bool:
         return self.admin or m.creado_por == self.user.id or self.para_mi(m)
@@ -603,7 +605,9 @@ def crear_mensaje(db: Session, u: Usuario, body: MensajeIn) -> SegMensaje:
         proyecto_ids = [i for i in dict.fromkeys(body.proyecto_ids) if i in mios]
     elif body.para == "personas":
         permitidos = equipo if rol == "responsable" else equipo | ids_ref
-        usuario_ids = [i for i in dict.fromkeys(body.usuario_ids) if i in permitidos and i != u.id]
+        # uno puede asignarse tareas y alertas; una novedad propia no informa a nadie
+        permitidos = permitidos - {u.id} if body.tipo == "novedad" else permitidos | {u.id}
+        usuario_ids = [i for i in dict.fromkeys(body.usuario_ids) if i in permitidos]
     else:
         raise HTTPException(403, "No podés mandar a ese grupo")
     if not emaus_ids and not usuario_ids and not proyecto_ids:
