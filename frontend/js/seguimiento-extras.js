@@ -34,6 +34,32 @@ async function abrirAdjunto(id) {
 
 const aBytes = (b64) => Uint8Array.from(atob((b64 + '='.repeat((4 - (b64.length % 4)) % 4)).replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0));
 
+// El botón muestra si este teléfono o computadora ya tiene los avisos activados
+function botonAvisos(activos) {
+  const b = $('btn-avisos');
+  b.innerHTML = `<i class="bi bi-bell${activos ? '-fill' : ''}"></i> ${activos ? 'Avisos activados' : 'Activar avisos'}`;
+  b.classList.toggle('btn-success', activos);
+  b.classList.toggle('btn-outline-secondary', !activos);
+  b.title = activos ? 'Tocá para mandar un aviso de prueba' : '';
+}
+
+async function guardarSuscripcion(sub) {
+  const j = sub.toJSON();
+  await api.post('/seguimiento/push', { endpoint: j.endpoint, p256dh: j.keys.p256dh, auth: j.keys.auth });
+}
+
+// Al abrir la página. Vuelve a registrar el teléfono a nombre de quien ingresó
+async function revisarAvisos() {
+  try {
+    if (!('serviceWorker' in navigator) || !('PushManager' in window) || Notification.permission !== 'granted') return;
+    const registro = await navigator.serviceWorker.getRegistration('/');
+    const sub = await registro?.pushManager.getSubscription();
+    if (!sub || String(new Uint8Array(sub.options.applicationServerKey)) !== String(aBytes(OPC.clave_push))) return;
+    await guardarSuscripcion(sub);
+    botonAvisos(true);
+  } catch { /* queda como "Activar avisos" */ }
+}
+
 async function activarAvisos() {
   await intentar(async () => {
     if (!('serviceWorker' in navigator) || !('PushManager' in window)) {
@@ -46,10 +72,10 @@ async function activarAvisos() {
     let sub = await registro.pushManager.getSubscription();
     if (sub && String(new Uint8Array(sub.options.applicationServerKey)) !== String(clave)) { await sub.unsubscribe(); sub = null; }
     sub = sub || await registro.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: clave });
-    const j = sub.toJSON();
-    await api.post('/seguimiento/push', { endpoint: j.endpoint, p256dh: j.keys.p256dh, auth: j.keys.auth });
+    await guardarSuscripcion(sub);
+    botonAvisos(true);
     const r = await api.post('/seguimiento/push/prueba');
-    alert(r.enviados ? 'Listo: te tiene que llegar un aviso de prueba.' : 'Quedó activado, pero el aviso de prueba no salió.');
+    alert(r.enviados ? 'Avisos activados: te tiene que llegar uno de prueba.' : 'Quedaron activados, pero el aviso de prueba no salió.');
   });
 }
 
