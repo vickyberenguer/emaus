@@ -210,7 +210,7 @@ def enviar_invitaciones(db: Session, ev: SegAgenda, cambio: bool = False, cancel
                 uid=f"agenda-{ev.id}@relevamientoemaus", secuencia=ev.secuencia, metodo=metodo, titulo=ev.titulo,
                 fecha=ev.fecha, hora=ev.hora, duracion_min=ev.duracion_min, lugar=ev.lugar,
                 descripcion=f"{ev.tipo}. Agendado en CORApp.",
-                organizador=s.smtp_user or "no-responder@relevamientoemaus.netlify.app", para=x)
+                organizador=s.smtp_user or "no-responder@coremaus.com", para=x)
 
         return correo.enviar(para, f"[CORApp] {encabezado}: {ev.titulo} — {ev.fecha:%d/%m}", cuerpo, calendario) if para else []
 

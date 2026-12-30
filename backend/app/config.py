@@ -25,7 +25,7 @@ class Settings(BaseSettings):
 
     # Seguimiento: mientras sea False solo entran los admin y solo a ellos se les avisa
     seguimiento_abierto: bool = False
-    app_url: str = "https://relevamientoemaus.netlify.app"
+    app_url: str = "https://coremaus.com"
 
     # Mail de la plataforma (contraseña de aplicación de Gmail, nunca la de la cuenta)
     smtp_user: str = ""

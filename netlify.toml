@@ -3,7 +3,52 @@
   publish = "."
   command = "sh generate-env.sh"
 
+# La plataforma se mudó a coremaus.com (AWS Amplify). Netlify solo redirige.
+# Las direcciones sin ".html" que daba Netlify van a la página correspondiente.
+[[redirects]]
+  from   = "/pages/admin"
+  to     = "https://coremaus.com/pages/admin.html"
+  status = 302
+  force  = true
+
+[[redirects]]
+  from   = "/pages/asistencia"
+  to     = "https://coremaus.com/pages/asistencia.html"
+  status = 302
+  force  = true
+
+[[redirects]]
+  from   = "/pages/btu"
+  to     = "https://coremaus.com/pages/btu.html"
+  status = 302
+  force  = true
+
+[[redirects]]
+  from   = "/pages/control"
+  to     = "https://coremaus.com/pages/control.html"
+  status = 302
+  force  = true
+
+[[redirects]]
+  from   = "/pages/relevamiento"
+  to     = "https://coremaus.com/pages/relevamiento.html"
+  status = 302
+  force  = true
+
+[[redirects]]
+  from   = "/pages/seguimiento"
+  to     = "https://coremaus.com/pages/seguimiento.html"
+  status = 302
+  force  = true
+
+[[redirects]]
+  from   = "/pages/tablero"
+  to     = "https://coremaus.com/pages/tablero.html"
+  status = 302
+  force  = true
+
 [[redirects]]
   from   = "/*"
-  to     = "/index.html"
-  status = 200
+  to     = "https://coremaus.com/:splat"
+  status = 302
+  force  = true
