@@ -38,24 +38,25 @@ def _enviar_por_script(destinatarios: list[str], asunto: str, texto: str) -> lis
     return respuesta.get("enviados", [])
 
 
-def enviar(destinatarios: list[str], asunto: str, texto, invitacion=None) -> list[str]:
+def enviar(destinatarios: list[str], asunto: str, texto, invitacion=None, adjuntos=()) -> list[str]:
     """Un mail por persona. Devuelve a quiénes se pudo enviar; nunca interrumpe la operación.
 
     `texto` puede ser una función (para) -> texto, cuando cada persona recibe el suyo.
     `invitacion(para)` -> (método, ics) agrega la invitación de calendario (solo por SMTP).
+    `adjuntos` = [(nombre, contenido)] de PDF; con adjuntos se manda siempre por SMTP.
     """
     s = get_settings()
     if not configurado() or not destinatarios:
         return []
     asunto = " ".join(asunto.split())
     cuerpo = texto if callable(texto) else (lambda _: texto)
-    if s.mail_script_url and s.mail_script_token:
+    if s.mail_script_url and s.mail_script_token and not adjuntos:
         if callable(texto):
             return [x for para in destinatarios for x in _enviar_por_script([para], asunto, cuerpo(para))]
         return _enviar_por_script(destinatarios, asunto, texto)
     enviados = []
     try:
-        with smtplib.SMTP_SSL("smtp.gmail.com", 465, timeout=10) as smtp:
+        with smtplib.SMTP_SSL("smtp.gmail.com", 465, timeout=60 if adjuntos else 10) as smtp:
             smtp.login(s.smtp_user, s.smtp_password.replace(" ", ""))
             for para in destinatarios:
                 msg = EmailMessage()
@@ -66,6 +67,8 @@ def enviar(destinatarios: list[str], asunto: str, texto, invitacion=None) -> lis
                 if invitacion:
                     metodo, calendario = invitacion(para)
                     msg.add_alternative(calendario, subtype="calendar", params={"method": metodo})
+                for nombre, contenido in adjuntos:
+                    msg.add_attachment(contenido, maintype="application", subtype="pdf", filename=nombre)
                 try:
                     smtp.send_message(msg)
                     enviados.append(para)

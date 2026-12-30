@@ -29,6 +29,17 @@ def handler(event, context):
                 db.close()
             print(f"[resumen] {result}")
             return result
+        # prueba del anuncio de la plataforma: {"tarea": "probar_anuncio", "para": "mail de un admin"}
+        if event.get("tarea") == "probar_anuncio":
+            from app.database import SessionLocal
+            from app.resumen import probar_anuncio
+            db = SessionLocal()
+            try:
+                result = probar_anuncio(db, event.get("para", ""))
+            finally:
+                db.close()
+            print(f"[anuncio] {result.get('ok')}")
+            return result
         from scripts.scraper_control import run_sync
         folder_id = os.getenv("DRIVE_FOLDER_ID", "")
         if not folder_id:

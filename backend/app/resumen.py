@@ -1,5 +1,7 @@
 """Resumen semanal (los lunes): lo que cada persona tiene sin leer, vencido o por vencer en la semana."""
-from datetime import timedelta
+import logging
+from datetime import date, timedelta
+from pathlib import Path
 
 from sqlalchemy.orm import Session
 
@@ -7,10 +9,20 @@ from app import asistencia, correo, push
 from app.config import get_settings
 from app.models.seguimiento import SegAgenda, SegAsistencia, SegVisto
 from app.models.usuario import Usuario
-from app.routers.seguimiento import Contexto, hoy, puede_entrar
+from app.routers.seguimiento import Contexto, hoy, puede_entrar, rol_de
+
+log = logging.getLogger(__name__)
 
 
 DIAS = ["lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "domingo"]
+
+# Presentación de la plataforma: sale una sola vez, en el resumen de esa fecha, a referentes y admin.
+# El texto (la primera línea es el asunto) y los PDF van en app/anuncio/, fuera de GitHub.
+ANUNCIO_FECHA = date(2027, 1, 4)
+ANUNCIO_ROLES = ("responsable", "admin")
+ANUNCIO_DIR = Path(__file__).parent / "anuncio"
+ANUNCIO_PDF = {"guia_de_arranque_referentes.pdf": "Guía de arranque - Referentes.pdf",
+               "manual_de_uso.pdf": "CORApp - Manual de uso.pdf"}
 
 
 def pendientes_de(db: Session, u: Usuario) -> dict[str, list[str]]:
@@ -51,20 +63,54 @@ def reuniones_de(db: Session, ctx: Contexto, u: Usuario) -> list[str]:
     return salida
 
 
+def anuncio() -> tuple[str, str, list[tuple[str, bytes]]] | None:
+    """(asunto, texto, adjuntos), o None si falta algún archivo."""
+    try:
+        asunto, _, texto = (ANUNCIO_DIR / "texto.txt").read_text(encoding="utf-8").partition("\n")
+        adjuntos = [(nombre, (ANUNCIO_DIR / archivo).read_bytes()) for archivo, nombre in ANUNCIO_PDF.items()]
+    except OSError:
+        log.exception("Falta un archivo del anuncio: sale solo el resumen común")
+        return None
+    return asunto.strip(), texto.strip(), adjuntos
+
+
+def probar_anuncio(db: Session, para: str) -> dict:
+    """Manda el anuncio a una sola casilla de un admin, para revisarlo antes de la fecha."""
+    para = para.strip().lower()
+    admins = {u.email.lower() for u in db.query(Usuario).filter(Usuario.activo == True)  # noqa: E712
+              if rol_de(u) == "admin"}
+    if para not in admins:
+        return {"ok": False, "error": "La prueba solo sale al mail de ingreso de un administrador"}
+    presentacion = anuncio()
+    if not presentacion:
+        return {"ok": False, "error": "Faltan archivos del anuncio"}
+    asunto, texto, adjuntos = presentacion
+    enviados = correo.enviar([para], asunto, texto, adjuntos=adjuntos)
+    return {"ok": bool(enviados), "mails": len(enviados)}
+
+
 def enviar_resumen(db: Session) -> dict:
-    """Lo dispara una regla semanal de EventBridge. No manda nada a quien no tiene pendientes."""
+    """Lo dispara una regla semanal de EventBridge. Salvo el anuncio, no manda nada a quien no tiene pendientes."""
     asistencia.leer_casilla(db, espera=0)
     enviados, avisados = 0, 0
     link = f"{get_settings().app_url.rstrip('/')}/pages/seguimiento.html"
+    presentacion = anuncio() if hoy() == ANUNCIO_FECHA else None
     for u in db.query(Usuario).filter(Usuario.activo == True).all():  # noqa: E712
         if not puede_entrar(u):  # mientras esté cerrado, solo administradores
             continue
         grupos = {k: v for k, v in pendientes_de(db, u).items() if v}
-        if not grupos:
+        nuevo = presentacion if rol_de(u) in ANUNCIO_ROLES else None
+        if not grupos and not nuevo:
             continue
         total = sum(len(v) for v in grupos.values())
-        cuerpo = "\n\n".join(f"{k}:\n" + "\n".join(f"- {t}" for t in v[:15]) for k, v in grupos.items())
-        enviados += len(correo.enviar([u.email], f"[CORApp] Tus pendientes de la semana ({total})",
-                                      f"{cuerpo}\n\n{link}"))
-        avisados += push.avisar(db, [u.id], "CORApp", f"Tenés {total} pendientes", link)
-    return {"ok": True, "mails": enviados, "celulares": avisados}
+        lista = "\n\n".join(f"{k}:\n" + "\n".join(f"- {t}" for t in v[:15]) for k, v in grupos.items())
+        if nuevo:
+            asunto, texto, adjuntos = nuevo
+            cuerpo = texto + (f"\n\nEstos son tus pendientes:\n\n{lista}" if grupos else "")
+            enviados += len(correo.enviar([u.email], asunto, cuerpo, adjuntos=adjuntos))
+        else:
+            enviados += len(correo.enviar([u.email], f"[CORApp] Tus pendientes de la semana ({total})",
+                                          f"{lista}\n\n{link}"))
+        if total:
+            avisados += push.avisar(db, [u.id], "CORApp", f"Tenés {total} pendientes", link)
+    return {"ok": True, "mails": enviados, "celulares": avisados, "anuncio": bool(presentacion)}
