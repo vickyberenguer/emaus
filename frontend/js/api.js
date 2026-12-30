@@ -1,8 +1,43 @@
 // URL del backend — en producción se sobreescribe con la variable de entorno de Netlify
 const API_BASE = window.ENV_API_URL || 'http://localhost:8000';
 
+// Que un doble clic no guarde dos veces lo mismo.
+const postEnCurso = new Map();    // altas iguales que todavía no respondieron
+const formsEnviados = new Map();  // formulario -> botón, hasta que termine de guardar y refrescar
+let pedidos = 0;
+
+function liberarForms() {
+  if (pedidos) return;
+  formsEnviados.forEach((boton) => boton?.classList.remove('disabled'));
+  formsEnviados.clear();
+}
+
+document.addEventListener('submit', (e) => {
+  if (formsEnviados.has(e.target)) {
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    return;
+  }
+  e.submitter?.classList.add('disabled');
+  formsEnviados.set(e.target, e.submitter);
+  setTimeout(liberarForms);  // si el formulario no pidió nada al backend, se libera enseguida
+}, true);
+
 const api = {
-  async request(method, path, body = null, requiresAuth = true) {
+  request(method, path, body = null, requiresAuth = true) {
+    const clave = method === 'POST' ? `${path} ${JSON.stringify(body)}` : null;
+    if (postEnCurso.has(clave)) return postEnCurso.get(clave);
+
+    pedidos++;
+    const pedido = api.enviar(method, path, body, requiresAuth).finally(() => {
+      postEnCurso.delete(clave);
+      if (--pedidos === 0) setTimeout(liberarForms);
+    });
+    if (clave) postEnCurso.set(clave, pedido);
+    return pedido;
+  },
+
+  async enviar(method, path, body, requiresAuth) {
     const headers = { 'Content-Type': 'application/json' };
 
     if (requiresAuth) {
